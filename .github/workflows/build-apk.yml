@@ -1,26 +1,40 @@
-# 推上 GitHub 後自動編譯 APK；在 Actions 頁面下載「LADM外業調查-apk」
+# 推上 GitHub 後自動編譯 APK：
+#  - Actions 頁面可下載「LADM外業調查-apk」
+#  - Releases 頁面會出現新版本，直接下載 LADM外業調查.apk（手簿用瀏覽器開也能裝）
 name: Build APK
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build debug APK
         run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
       - name: Rename
         run: cp app/build/outputs/apk/debug/app-debug.apk "LADM外業調查.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: LADM外業調查-apk
           path: LADM外業調查.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          gh release create "$TAG" "LADM外業調查.apk" \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "LADM 外業調查 $TAG" --latest \
+            --notes "自動編譯（commit ${{ github.sha }}）。下載 LADM外業調查.apk，複製到手簿安裝。"
