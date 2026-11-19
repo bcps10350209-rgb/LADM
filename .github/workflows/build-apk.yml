@@ -22,7 +22,8 @@ jobs:
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
       - name: Rename
         run: cp app/build/outputs/apk/debug/app-debug.apk "LADM外業調查.apk"
       - uses: actions/upload-artifact@v5
@@ -38,3 +39,12 @@ jobs:
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "LADM 外業調查 $TAG" --latest \
             --notes "自動編譯（commit ${{ github.sha }}）。下載 LADM外業調查.apk，複製到手簿安裝。"
+      - name: Save build log on failure (branch ci-log)
+        if: failure()
+        run: |
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          cp build.log /tmp/build.log 2>/dev/null || echo "no log" > /tmp/build.log
+          git checkout --orphan ci-log
+          git rm -rfq . ; cp /tmp/build.log build.log
+          git add build.log; git commit -qm "build log ${{ github.run_number }}"
+          git push -f origin ci-log
