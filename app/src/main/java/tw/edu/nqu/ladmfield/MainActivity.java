@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothSocket;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -16,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -58,6 +60,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private Uri cameraUri;           // 這次拍照要寫入的位置（相簿「圖片/LADM外業調查」）
     private GeolocationPermissions.Callback geoCallback;
     private String geoOrigin;
     private String pendingConnect;
@@ -116,12 +119,25 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
+                cameraUri = null;
+                boolean image = false;
+                for (String t : params.getAcceptTypes()) if (t != null && t.startsWith("image")) image = true;
+                boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                Intent camera = image ? cameraIntent() : null;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                pick.addCategory(Intent.CATEGORY_OPENABLE);
+                pick.setType(image ? "image/*" : "*/*");
+                if (multiple) pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try {
-                    startActivityForResult(Intent.createChooser(i, "選擇檔案"), REQ_FILE);
+                    if (camera != null && params.isCaptureEnabled()) {
+                        startActivityForResult(camera, REQ_FILE);              // 「拍照」：直接開相機
+                    } else {
+                        Intent chooser = Intent.createChooser(pick, image ? "選擇照片" : "選擇檔案");
+                        if (camera != null) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+                        startActivityForResult(chooser, REQ_FILE);
+                    }
                 } catch (Exception e) {
+                    dropCameraUri();
                     fileCallback = null;
                     return false;
                 }
@@ -167,13 +183,50 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 相機拍照的 Intent：照片寫到相簿「圖片/LADM外業調查」（原始照片留在手簿，App 內另存縮小版） */
+    private Intent cameraIntent() {
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, "LADM_" + System.currentTimeMillis() + ".jpg");
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            if (Build.VERSION.SDK_INT >= 29) {
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/LADM外業調查");
+            } else if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+                return null;                                                // 這次只能從相簿選；允許後再按一次即可拍照
+            }
+            cameraUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            if (cameraUri == null) return null;
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return i;
+        } catch (Exception e) {
+            dropCameraUri();
+            return null;
+        }
+    }
+
+    private void dropCameraUri() {
+        if (cameraUri != null) {
+            try { getContentResolver().delete(cameraUri, null, null); } catch (Exception ignored) { }
+            cameraUri = null;
+        }
+    }
+
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code == REQ_FILE && fileCallback != null) {
-            Uri[] uris = null;
-            if (result == RESULT_OK && data != null && data.getData() != null) uris = new Uri[]{data.getData()};
-            fileCallback.onReceiveValue(uris);
+            List<Uri> out = new ArrayList<>();
+            if (result == RESULT_OK && data != null) {
+                ClipData clip = data.getClipData();
+                if (clip != null) for (int k = 0; k < clip.getItemCount(); k++) out.add(clip.getItemAt(k).getUri());
+                else if (data.getData() != null) out.add(data.getData());
+            }
+            if (out.isEmpty() && result == RESULT_OK && cameraUri != null) { out.add(cameraUri); cameraUri = null; }   // 相機拍的（不回傳 data）
+            dropCameraUri();                                                // 取消或改選相簿時，刪掉沒用到的空白照片
+            fileCallback.onReceiveValue(out.isEmpty() ? null : out.toArray(new Uri[0]));
             fileCallback = null;
         }
     }
@@ -351,7 +404,20 @@ public class MainActivity extends Activity {
         /** 回傳存檔位置（給使用者看）；失敗時回傳以 "ERROR:" 開頭的訊息 */
         @JavascriptInterface
         public String save(String name, String content, String mime) {
-            byte[] data = content.getBytes(StandardCharsets.UTF_8);
+            return write(name, content.getBytes(StandardCharsets.UTF_8), mime);
+        }
+
+        /** 二進位檔（含照片的 .zip）：內容以 base64 傳入 */
+        @JavascriptInterface
+        public String saveBase64(String name, String base64, String mime) {
+            try {
+                return write(name, Base64.decode(base64, Base64.DEFAULT), mime);
+            } catch (IllegalArgumentException e) {
+                return "ERROR:檔案內容錯誤";
+            }
+        }
+
+        private String write(String name, byte[] data, String mime) {
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
                     ContentValues v = new ContentValues();

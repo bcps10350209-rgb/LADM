@@ -94,6 +94,18 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
 .sheet-card { width: 100%; max-height: 85vh; overflow: auto; background: var(--bg); border-radius: 16px 16px 0 0; padding: 16px 14px calc(16px + env(safe-area-inset-bottom)); }
 .sheet-list { display: grid; gap: 8px; margin: 10px 0; }
 .sheet-list .btn small { font-weight: 400; font-size: 12.5px; opacity: .8; }
+/* 照片 */
+.photos { margin-top: 10px; }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 6px 0; }
+.thumb { position: relative; margin: 0; border-radius: 8px; overflow: hidden; background: #dfe3dc; aspect-ratio: 4 / 3; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb figcaption { position: absolute; left: 0; bottom: 0; padding: 1px 6px; font-size: 12px; color: #fff; background: rgba(0,0,0,.5); border-top-right-radius: 6px; }
+.thumb .ph-del { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 15px; }
+.thumb.missing::after { content: "照片遺失"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; color: var(--err); }
+.filebtn { display: flex; align-items: center; justify-content: center; text-align: center; }
+.phn { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.viewer { align-items: center; justify-content: center; background: rgba(0,0,0,.9); }
+.viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
 
 </style>
 </head>
@@ -1381,7 +1393,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       RF_LampType: names(["LED", "高壓鈉燈", "複金屬燈", "水銀燈", "其他"], EXT),
       RF_SignalType: names(["行車管制號誌", "行人專用號誌", "特種交通號誌（閃光號誌）", "其他"], EXT),
       RF_PitType: names(["開放式", "格柵蓋板", "透水材覆蓋", "植草", "其他"], EXT),
-      RF_PileType: names([["道路中心樁", "道路中心樁"], ["交點樁", "交點樁（IP）"], ["曲線起點樁", "曲線起點樁（BC）"], ["曲線中點樁", "曲線中點樁（MC）"],
+      RF_PileType: names([["都市計畫樁", "都市計畫樁（都計樁）"], ["道路中心樁", "道路中心樁"], ["交點樁", "交點樁（IP）"], ["曲線起點樁", "曲線起點樁（BC）"], ["曲線中點樁", "曲線中點樁（MC）"],
         ["曲線終點樁", "曲線終點樁（EC）"], ["邊樁", "邊樁"], ["虛樁", "虛樁"], ["其他", "其他"]], EXT),
       RF_PileMark: names(["銅標", "鋼釘", "水泥樁", "石樁", "塑膠樁", "噴漆", "其他"], EXT),
       RF_PileStatus: names(["完好", "損壞", "遺失", "新設"], EXT),
@@ -1412,7 +1424,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       RF_FixedOtherPolygon: "固定其他－面（FixedOther_Polygon.Name）", RF_FixedOtherPoint: "固定其他－點（FixedOther_Point.Name）", RF_GreenArea: "樹穴（GreenArea.Name）",
       RF_Manhole: "人手孔類（Manhole.Name）", RF_Ramp: "斜坡道（Ramp.Name）", RF_Slopetype: "斜坡道斜角程度（Ramp.Slopetype）", RF_Crosswalk: "行人穿越道（Crosswalk.Name）",
       RF_Condition: "設施狀況（延伸）", RF_LampType: "路燈燈具（延伸）", RF_SignalType: "號誌種類（延伸）", RF_PitType: "樹穴型式（延伸）",
-      RF_PileType: "道路中心樁種類（延伸）", RF_PileMark: "樁位標誌材質（延伸）", RF_PileStatus: "樁位現況（延伸）", RF_TreeSpecies: "行道樹樹種（延伸）",
+      RF_PileType: "樁位種類（延伸）", RF_PileMark: "樁位標誌材質（延伸）", RF_PileStatus: "樁位現況（延伸）", RF_TreeSpecies: "行道樹樹種（延伸）",
       RF_TreeHealth: "樹木健康狀況（延伸）", RF_MarkingType: "標線種類（延伸）", RF_MarkColor: "標線顏色（延伸）", RF_LineStyle: "標線線型（延伸）",
       RF_RoadPave: "路面材質（延伸）", RF_PaveDistress: "路面損壞型態（延伸）", RF_DrainDir: "洩水方向（延伸）", RF_ElevPos: "高程點位置（延伸）",
       RF_DitchType: "側溝型式（延伸）", RF_DitchCover: "側溝蓋板（延伸）",
@@ -1510,7 +1522,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       { code: "Crosswalk", zh: "行人穿越道圖", geom: "polygon", ref: "表 4.1-3", theme: "行人專屬通道", note: "繪製行人穿越道範圍；規範無屬性欄位，種類以延伸欄位記錄", fields: [
         IDX(), f("Name", "行人穿越道種類", "C(16)", { ext: true, list: "RF_Crosswalk" }), COND, ...COMMON, ...BND] },
       // ---------------- 平台延伸 ----------------
-      { code: "X_RoadPile", zh: "道路中心樁", geom: "point", ref: EXT, theme: "道路", ext: true, fields: [
+      { code: "X_RoadPile", zh: "樁位（都計樁・道路中心樁）", geom: "point", ref: EXT, theme: "道路", ext: true, fields: [
         f("ID", "樁號", "C(20)", { req: true, key: true, kind: "text" }), f("PILE_TYPE", "樁位種類", "C(10)", { req: true, list: "RF_PileType" }),
         f("MARK", "標誌材質", "C(10)", { list: "RF_PileMark" }), f("ROAD_NAME", "道路名稱", "C(24)"),
         f("PLAN_WIDTH", "計畫道路寬度", "N(6.2)", { unit: "m" }), f("STATUS", "樁位現況", "C(4)", { list: "RF_PileStatus" }),
@@ -1924,6 +1936,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     { codes: ["RP", "斜坡"], layer: "Ramp", fixed: { Name: "人行道路緣斜坡" }, attrs: ["Slopetype", "X_SLOPE"] },
     { codes: ["TB", "垃圾桶"], layer: "FixedOther_Point", fixed: { Name: "垃圾桶" }, attrs: [] },
     { codes: ["TR", "樹"], layer: "X_StreetTree", fixed: {}, attrs: ["SPECIES", "DBH", "HEIGHT"] },
+    { codes: ["PL", "都計樁"], layer: "X_RoadPile", fixed: { PILE_TYPE: "都市計畫樁" }, attrs: ["MARK", "STATUS", "ROAD_NAME"] },
     { codes: ["CL", "中心樁"], layer: "X_RoadPile", fixed: { PILE_TYPE: "道路中心樁" }, attrs: ["MARK", "ROAD_NAME"] },
     { codes: ["IP", "交點樁"], layer: "X_RoadPile", fixed: { PILE_TYPE: "交點樁" }, attrs: ["MARK", "ROAD_NAME"] },
     { codes: ["EL", "高程"], layer: "X_Elevation", fixed: {}, attrs: ["POSITION"] },
@@ -2344,6 +2357,149 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
 
 </script>
 <script>
+/* 照片與打包：外業調查程式與平台共用（不需網路、不需外部元件）
+ *  - zip()：把資料與照片打包成 .zip（照片已是 JPEG，不再壓縮，用 STORE）
+ *  - unzip()：讀 .zip（STORE 與一般壓縮 DEFLATE 都可讀；使用者用電腦重新壓縮也能讀）
+ *  - resizeImage()：照片縮到長邊 maxPx、轉 JPEG，可在底部加註點名與時間
+ *  - exifDate()：讀 JPEG 的拍攝時間（DateTimeOriginal）
+ */
+"use strict";
+(function (root) {
+  // ---------------- CRC32 ----------------
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+  const enc = new TextEncoder();
+  const dosTime = (d) => ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff;
+  const dosDate = (d) => (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff;
+
+  /** files: [{ name, data: Uint8Array | string, date?: Date|number }] → Uint8Array（.zip） */
+  function zip(files) {
+    const parts = [], central = [];
+    let off = 0;
+    for (const f of files) {
+      const data = typeof f.data === "string" ? enc.encode(f.data) : f.data;
+      const name = enc.encode(f.name), d = new Date(f.date || Date.now()), crc = crc32(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, dosTime(d), true); h.setUint16(12, dosDate(d), true); h.setUint32(14, crc, true);
+      h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), name, data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, dosTime(d), true); c.setUint16(14, dosDate(d), true); c.setUint32(16, crc, true);
+      c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+      c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), name);
+      off += 30 + name.length + data.length;
+    }
+    const csize = central.reduce((s, p) => s + p.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, csize, true); e.setUint32(16, off, true);
+    const all = [...parts, ...central, new Uint8Array(e.buffer)];
+    const out = new Uint8Array(all.reduce((s, p) => s + p.length, 0));
+    let p = 0; for (const a of all) { out.set(a, p); p += a.length; }
+    return out;
+  }
+
+  async function inflate(u8) {
+    if (typeof DecompressionStream === "undefined") throw new Error("這個瀏覽器無法讀取壓縮過的 zip，請用 Chrome 或 Edge");
+    const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  /** .zip → Map(檔名 → Uint8Array)；資料夾略過 */
+  async function unzip(u8) {
+    const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let e = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error("不是 zip 檔");
+    const n = v.getUint16(e + 10, true);
+    let p = v.getUint32(e + 16, true);
+    const out = new Map(), dec = new TextDecoder();
+    for (let k = 0; k < n; k++) {
+      if (v.getUint32(p, true) !== 0x02014b50) throw new Error("zip 檔損壞");
+      const flag = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true);
+      const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true), loc = v.getUint32(p + 42, true);
+      const raw = u8.subarray(p + 46, p + 46 + nlen);
+      const name = flag & 0x0800 ? dec.decode(raw) : (() => { try { return new TextDecoder("utf-8", { fatal: true }).decode(raw); } catch (_) { return new TextDecoder("big5").decode(raw); } })();
+      p += 46 + nlen + xlen + clen;
+      if (name.endsWith("/")) continue;
+      const start = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true);
+      const data = u8.subarray(start, start + csize);
+      if (method === 0) out.set(name, data);
+      else if (method === 8) out.set(name, await inflate(data));
+      else throw new Error(`zip 用了不支援的壓縮方式（${method}）`);
+    }
+    return out;
+  }
+
+  // ---------------- 照片 ----------------
+  /** JPEG 的 EXIF 拍攝時間 → 毫秒（沒有則 null） */
+  function exifDate(u8) {
+    try {
+      const v = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      if (v.getUint16(0) !== 0xffd8) return null;
+      let p = 2;
+      while (p + 4 < u8.length) {
+        const m = v.getUint16(p), len = v.getUint16(p + 2);
+        if (m === 0xffe1 && v.getUint32(p + 4) === 0x45786966) {
+          const t = p + 10, le = v.getUint16(t) === 0x4949;
+          const u16 = (o) => v.getUint16(t + o, le), u32 = (o) => v.getUint32(t + o, le);
+          const str = (o, n) => String.fromCharCode(...u8.subarray(t + o, t + o + n)).replace(/\0.*$/, "");
+          const ifd = (o) => { const n = u16(o), r = {}; for (let i = 0; i < n; i++) { const e = o + 2 + i * 12; r[u16(e)] = { type: u16(e + 2), count: u32(e + 4), off: e + 8 }; } return r; };
+          const read = (e) => (e.count > 4 ? str(u32(e.off), e.count) : str(e.off, e.count));
+          const ifd0 = ifd(u32(4));
+          let s = null;
+          if (ifd0[0x8769]) { const ex = ifd(u32(ifd0[0x8769].off)); if (ex[0x9003]) s = read(ex[0x9003]); }
+          if (!s && ifd0[0x0132]) s = read(ifd0[0x0132]);
+          const mm = s && s.match(/(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/);
+          return mm ? new Date(+mm[1], +mm[2] - 1, +mm[3], +mm[4], +mm[5], +mm[6]).getTime() : null;
+        }
+        if (m === 0xffda) break;
+        p += 2 + len;
+      }
+    } catch (_) { /* 沒有 EXIF */ }
+    return null;
+  }
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt = (t) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+  /**
+   * 照片縮圖：長邊 maxPx、JPEG；caption 為字串陣列時在底部加一條說明（點名、時間、坐標）。
+   * 回傳 { blob, w, h, taken }；taken 依 EXIF 拍攝時間，沒有則用檔案時間。
+   */
+  async function resizeImage(file, { maxPx = 1600, quality = 0.82, caption = null } = {}) {
+    const head = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
+    const taken = exifDate(head) || file.lastModified || Date.now();
+    let img;
+    try { img = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+    catch (_) {
+      img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("讀不到這張照片")); i.src = URL.createObjectURL(file); });
+    }
+    const W0 = img.width, H0 = img.height, s = Math.min(1, maxPx / Math.max(W0, H0));
+    const w = Math.round(W0 * s), h = Math.round(H0 * s);
+    const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+    const ctx = cv.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    if (img.close) img.close();
+    if (caption && caption.length) {
+      const fs = Math.max(14, Math.round(Math.min(w, h) / 32)), lh = Math.round(fs * 1.35), bh = lh * caption.length + Math.round(fs * 0.6);
+      ctx.fillStyle = "rgba(0,0,0,.55)"; ctx.fillRect(0, h - bh, w, bh);
+      ctx.fillStyle = "#fff"; ctx.font = `600 ${fs}px system-ui, "Noto Sans TC", "Microsoft JhengHei", sans-serif`; ctx.textBaseline = "top";
+      caption.forEach((t, i) => ctx.fillText(t.replace("{taken}", fmt(taken)), Math.round(fs * 0.5), h - bh + Math.round(fs * 0.3) + i * lh, w - fs));
+    }
+    const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", quality));
+    return { blob, w, h, taken };
+  }
+  const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+  const unb64 = (s) => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+  const safeName = (s) => String(s).replace(/[\\/:*?"<>|\s]+/g, "_");
+
+  root.MEDIA = { zip, unzip, crc32, exifDate, resizeImage, b64, unb64, safeName, fmt };
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+<script>
 /* LADM 外業調查 — 在 RTK 手簿或手機瀏覽器使用，離線可用。
  * 表單由平台的定義（road.js、rtk.js）產生；匯出 .json 直接在平台「RTK 測量檔」匯入。
  * 位置三種來源：GPS（手簿的定位；RTK 透過「模擬位置」提供時為公分級）、手動輸入（抄 RTK 軟體的坐標）、
@@ -2363,7 +2519,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   // ------------------------------------------------------------------
   const CATS = [
     ["FixedPole", "路燈・號誌・桿", "#ffb300"], ["Manhole", "人手孔・格柵板", "#2e7d32"], ["X_StreetTree", "行道樹", "#2e7d32"],
-    ["X_RoadPile", "道路中心樁", "#000000"], ["X_Elevation", "路面高程點", "#212121"], ["Ramp", "斜坡道", "#00897b"],
+    ["X_RoadPile", "都計樁・中心樁", "#000000"], ["X_Elevation", "路面高程點", "#212121"], ["Ramp", "斜坡道", "#00897b"],
     ["FixedBox_Point", "號誌箱・路燈箱", "#455a64"], ["FixedOther_Point", "垃圾桶・墩柱等", "#8d6e63"],
     ["LA_Point|boundary", "界址點", "#ffffff"], ["LA_Point|control", "圖根點", "#ffd23f"],
     ["Sidewalk", "人行道", "#2b7bb9"], ["X_Pavement", "路面", "#9e9e9e"], ["GreenArea", "樹穴・花圃", "#66bb6a"], ["X_Marking", "標線", "#f2b705"],
@@ -2417,9 +2573,96 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (v && Array.isArray(v.records)) return { draft: null, catKey: null, ...v, settings: { ...defaultSettings(), ...(v.settings || {}) } }; } catch (_) { /* 新的 */ }
     return { records: [], draft: null, catKey: null, settings: defaultSettings(), exportedAt: null };
   }
-  function defaultSettings() { return { surveyor: "", avgSec: 5, accMax: 0.05, posMode: "gps", gpsSource: window.AndroidGnss ? "android" : "system", rtkOnly: true, baud: 115200, btAddr: null, btName: null }; }
+  function defaultSettings() { return { surveyor: "", avgSec: 5, accMax: 0.05, posMode: "gps", gpsSource: window.AndroidGnss ? "android" : "system", rtkOnly: true, baud: 115200, btAddr: null, btName: null, photoCaption: true, photoPx: 1600 }; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast("無法儲存到這台裝置（儲存空間不足？），請先匯出。"); } }
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+  // ------------------------------------------------------------------
+  //  照片（存在這台裝置的 IndexedDB；紀錄裡只放照片 id 與拍攝時間）
+  // ------------------------------------------------------------------
+  const M = window.MEDIA;
+  const PH = {
+    db: null,
+    open() {
+      if (this.db) return this.db;
+      return (this.db = new Promise((res, rej) => {
+        const r = indexedDB.open("ladm-field", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath: "id" });
+        r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+      }));
+    },
+    async tx(mode, fn) {
+      const d = await this.open();
+      return new Promise((res, rej) => { const t = d.transaction("photos", mode); const q = fn(t.objectStore("photos")); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); });
+    },
+    put: (o) => PH.tx("readwrite", (st) => st.put(o)),
+    get: (id) => PH.tx("readonly", (st) => st.get(id)),
+    del: (id) => PH.tx("readwrite", (st) => st.delete(id)),
+    clear: () => PH.tx("readwrite", (st) => st.clear()),
+    urls: new Map(),
+    async url(id) {
+      if (this.urls.has(id)) return this.urls.get(id);
+      const o = await this.get(id); if (!o) return null;
+      const u = URL.createObjectURL(o.blob); this.urls.set(id, u); return u;
+    },
+  };
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  const photosOf = (r) => r.photos || (r.photos = []);
+  async function addPhotos(files, d, cat) {
+    const list = photosOf(d);
+    let k = 0;
+    for (const file of files) {
+      try {
+        const g = d.geom?.e != null ? d.geom : null;
+        const kind = d.props?.PILE_TYPE || d.props?.Name || d.props?.SPECIES || cat.label;
+        const caption = S.settings.photoCaption ? [`${d.name}　${kind}`, `{taken}${g ? `　E ${f3(g.e)}  N ${f3(g.n)}` : ""}${S.settings.surveyor ? `　${S.settings.surveyor}` : ""}`] : null;
+        const r = await M.resizeImage(file, { maxPx: +S.settings.photoPx || 1600, caption });
+        const id = "ph" + uid();
+        await PH.put({ id, rec: d.uid, blob: r.blob, w: r.w, h: r.h, taken: r.taken, size: r.blob.size, added: Date.now() });
+        list.push({ id, taken: r.taken, w: r.w, h: r.h, size: r.blob.size });
+        k++;
+      } catch (e) { toast(`照片讀取失敗：${e.message}`); }
+    }
+    return k;
+  }
+  async function dropPhotos(r) { for (const p of r.photos || []) { try { await PH.del(p.id); } catch (_) { /* 已不在 */ } } }
+  const photoCount = () => S.records.reduce((n, r) => n + (r.photos?.length || 0), 0);
+  /** 照片區：縮圖、拍照、從相簿選 */
+  function photoBlock(d) {
+    const ps = photosOf(d);
+    return `<div class="photos"><h3>照片 <small class="hint">${ps.length ? `${ps.length} 張` : "樁位與四周背景，可多張"}</small></h3>
+      <div class="thumbs">${ps.map((p, i) => `<figure class="thumb"><img data-ph="${p.id}" alt="照片 ${i + 1}"><figcaption>${new Date(p.taken).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}</figcaption><button type="button" class="ph-del" data-delph="${p.id}" aria-label="刪除照片 ${i + 1}">✕</button></figure>`).join("")}</div>
+      <div class="actions two"><label class="btn ghost filebtn">📷 拍照<input type="file" accept="image/*" capture="environment" data-phin hidden></label>
+        <label class="btn ghost filebtn">從相簿選<input type="file" accept="image/*" multiple data-phin hidden></label></div></div>`;
+  }
+  async function paintThumbs(v) {
+    for (const img of v.querySelectorAll("img[data-ph]")) { const u = await PH.url(img.dataset.ph); if (u) img.src = u; else img.closest("figure")?.classList.add("missing"); }
+  }
+  /** after：照片變動後要做的事（存檔＋重畫） */
+  function wirePhotos(v, d, cat, after) {
+    v.querySelectorAll("[data-phin]").forEach((inp) => inp.addEventListener("change", async () => {
+      const files = [...inp.files]; inp.value = "";
+      if (!files.length) return;
+      toast(`處理 ${files.length} 張照片…`);
+      const k = await addPhotos(files, d, cat);
+      after(); if (k) toast(`已加入 ${k} 張照片`);
+    }));
+    v.querySelectorAll("[data-delph]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("刪除這張照片？")) return;
+      const id = b.dataset.delph;
+      d.photos = photosOf(d).filter((p) => p.id !== id);
+      await PH.del(id).catch(() => {});
+      after();
+    }));
+    v.querySelectorAll("img[data-ph]").forEach((img) => img.addEventListener("click", () => { if (img.src) viewPhoto(img.src); }));
+    paintThumbs(v);
+  }
+  function viewPhoto(src) {
+    const o = document.createElement("div"); o.className = "sheet viewer"; o.id = "phView";
+    o.innerHTML = `<img src="${src}" alt="照片"><button type="button" class="btn ghost" style="position:absolute;top:12px;right:12px;width:auto">關閉</button>`;
+    o.onclick = () => o.remove();
+    document.body.append(o);
+  }
   const allNames = () => new Set(S.records.flatMap((r) => [r.name, ...(r.geom.vertices || []).map((v) => v.name)]));
   function nextPointName(prefix) {
     let n = 0;
@@ -2668,17 +2911,23 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         </div>
         ${cat.geom === "point" ? pointBlock(d) : segBlock(d, cat)}
         <div id="formBox">${formHtml(cat, d.props)}</div>
+        ${photoBlock(d)}
         <div class="actions${cat.geom === "point" ? "" : " two"}">
           ${cat.geom === "point" ? `<button type="button" class="btn ok" id="saveRec">儲存這一點（${esc(d.name)}）</button>`
             : `<button type="button" class="btn ok" id="finishSeg">完成這一段</button><button type="button" class="btn danger" id="dropSeg">放棄這一段</button>`}
         </div>
       </div>`;
-    $("#changeCat", v).onclick = () => { if (cat.geom !== "point" && d.geom.vertices.length && !confirm("這一段還沒完成，換類別會放棄已測的點。確定？")) return; S.catKey = null; S.draft = null; save(); render(); };
+    $("#changeCat", v).onclick = () => {
+      if (cat.geom !== "point" && d.geom.vertices.length && !confirm("這一段還沒完成，換類別會放棄已測的點。確定？")) return;
+      if (d.photos?.length && !confirm(`這一筆還沒儲存，已拍的 ${d.photos.length} 張照片會刪除。確定換類別？`)) return;
+      dropPhotos(d); S.catKey = null; S.draft = null; save(); render();
+    };
     wireForm(v, cat, d);
     wirePos(v, cat, d);
+    wirePhotos(v, d, cat, () => { readForm(v, cat, d); save(); render(); });
     $("#saveRec", v)?.addEventListener("click", () => savePoint(cat, d));
     $("#finishSeg", v)?.addEventListener("click", () => finishSeg(cat, d));
-    $("#dropSeg", v)?.addEventListener("click", () => { if (!d.geom.vertices.length || confirm("放棄這一段已測的點？")) { S.draft = null; save(); render(); } });
+    $("#dropSeg", v)?.addEventListener("click", () => { if ((!d.geom.vertices.length && !d.photos?.length) || confirm("放棄這一段已測的點與照片？")) { dropPhotos(d); S.draft = null; save(); render(); } });
   }
   function wireCats(v) {
     v.querySelectorAll("[data-cat]").forEach((b) => b.addEventListener("click", () => { S.catKey = b.dataset.cat; S.draft = null; save(); render(); }));
@@ -2687,8 +2936,8 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     const props = { ...defaultsFor(cat), ...(keep || {}) };
     const prefix = prefixFor(cat, props);
     S.draft = cat.geom === "point"
-      ? { uid: uid(), catKey: cat.key, layer: cat.layer, name: nextPointName(prefix), props, geom: { kind: "point" }, manual: {} }
-      : { uid: uid(), catKey: cat.key, layer: cat.layer, name: nextStringName(prefix), props, geom: { kind: cat.geom, vertices: [] }, manual: {} };
+      ? { uid: uid(), catKey: cat.key, layer: cat.layer, name: nextPointName(prefix), props, geom: { kind: "point" }, manual: {}, photos: [] }
+      : { uid: uid(), catKey: cat.key, layer: cat.layer, name: nextStringName(prefix), props, geom: { kind: cat.geom, vertices: [] }, manual: {}, photos: [] };
     save();
   }
   const modeSeg = () => `<div class="seg" role="group" aria-label="位置來源">${[["gps", "GPS 定位"], ["manual", "手動輸入"], ["later", "稍後合併"]]
@@ -2769,7 +3018,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     const label = `<span>${esc(f.zh)}${f.req ? ' <b class="req">*</b>' : ""} <small>${esc(f.code)}${f.unit ? `・${esc(f.unit)}` : ""}</small></span>`;
     if (f.kind === "code") {
       const opts = L_.listOf(f.list);
-      return `<label class="field">${label}<select id="${id}" data-f="${f.code}"><option value="">（未填）</option>${opts.map((o) => `<option value="${esc(o.code)}" ${String(val ?? "") === o.code ? "selected" : ""}>${esc(o.zh === o.code ? o.zh : `${o.zh}（${o.code}）`)}</option>`).join("")}</select></label>`;
+      return `<label class="field">${label}<select id="${id}" data-f="${f.code}"><option value="">（未填）</option>${opts.map((o) => `<option value="${esc(o.code)}" ${String(val ?? "") === o.code ? "selected" : ""}>${esc(o.zh === o.code || o.zh.includes(o.code) ? o.zh : `${o.zh}（${o.code}）`)}</option>`).join("")}</select></label>`;
     }
     if (f.kind === "number") return `<label class="field">${label}<input id="${id}" data-f="${f.code}" inputmode="decimal" value="${esc(val ?? "")}"></label>`;
     if (f.kind === "date") return `<label class="field">${label}<input id="${id}" data-f="${f.code}" type="date" value="${esc(val ?? "")}"></label>`;
@@ -2826,18 +3075,18 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     try { d.geom = geomFromMode(v, d); } catch (e) { toast(e.message); return; }
     fillZ(cat, d);
     if (cat.layer === "X_Elevation" && d.props.Z == null && d.geom.src !== "later") { toast("這個定位沒有高程，請在「高程 Z」欄輸入"); render(); return; }
-    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: clean(d.props), geom: d.geom, time: Date.now() };
+    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: clean(d.props), geom: d.geom, time: Date.now(), photos: photosOf(d) };
     S.records.push(rec);
     const keep = Object.fromEntries(Object.entries(d.props).filter(([k, val]) => val != null && (KEEP.has(k) || fieldsOf(cat).find((f) => f.code === k)?.kind === "code")));
     newDraft(cat, keep);
-    save(); render(); toast(`已儲存 ${rec.name}`);
+    save(); render(); toast(`已儲存 ${rec.name}${rec.photos.length ? `（照片 ${rec.photos.length} 張）` : ""}`);
   }
   function finishSeg(cat, d) {
     const v = $("#view");
     readForm(v, cat, d);
     const need = cat.geom === "polygon" ? 3 : 2;
     if (d.geom.vertices.length < need) { toast(`${cat.geom === "polygon" ? "面" : "線"}至少要 ${need} 點`); return; }
-    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: clean(d.props), geom: { kind: cat.geom, vertices: d.geom.vertices }, time: Date.now() };
+    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: clean(d.props), geom: { kind: cat.geom, vertices: d.geom.vertices }, time: Date.now(), photos: photosOf(d) };
     S.records.push(rec);
     const keep = Object.fromEntries(Object.entries(d.props).filter(([k, val]) => val != null && (KEEP.has(k) || fieldsOf(cat).find((f) => f.code === k)?.kind === "code")));
     newDraft(cat, keep);
@@ -2854,12 +3103,13 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       <div class="card"><h2>已測 ${S.records.length} 筆</h2>
         <div class="stat">${Object.entries(by).map(([k, n]) => `<span>${esc(k)} ${n}</span>`).join("") || '<span class="hint">還沒有資料</span>'}</div>
         ${later ? `<p class="hint">${later} 筆待合併坐標（匯入平台時一併選 RTK 點檔）。</p>` : ""}
+        ${photoCount() ? `<p class="hint">照片 ${photoCount()} 張。</p>` : ""}
         <canvas id="plot" width="720" height="520"></canvas>
       </div>
       <div class="card">${S.records.slice().reverse().map((r) => {
         const c = catOf(r), main = Object.entries(r.props).filter(([k]) => !["ptype", "COUNTY_NAME", "COUNTY_NA", "KEY_DATE"].includes(k)).slice(0, 3).map(([, val]) => val).join("・");
         const src = r.geom.kind === "point" ? r.geom.src : (r.geom.vertices.every((x) => x.src === r.geom.vertices[0].src) ? r.geom.vertices[0].src : "mixed");
-        return `<button type="button" class="rec" data-uid="${r.uid}"><b>${esc(r.name)}</b><span class="r">${posTag(src)}</span>
+        return `<button type="button" class="rec" data-uid="${r.uid}"><b>${esc(r.name)}${r.photos?.length ? ` <span class="phn">📷${r.photos.length}</span>` : ""}</b><span class="r">${posTag(src)}</span>
           <small>${esc(c.label)}${r.geom.kind !== "point" ? `・${r.geom.vertices.length} 點` : ""}${main ? `・${esc(main)}` : ""}</small><small class="r">${new Date(r.time).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })}</small></button>`;
       }).join("") || '<p class="hint">測量後的資料會列在這裡，點一下可以修改或刪除。</p>'}</div>`;
     v.querySelectorAll("[data-uid]").forEach((b) => b.addEventListener("click", () => { editing = b.dataset.uid; render(); }));
@@ -2906,11 +3156,14 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         ${manualInputs(d.manual)}<p class="hint">要改坐標就在上面輸入；留空表示不改。</p></div>`
         : `<ul class="verts">${g.vertices.map((p, i) => `<li><span><b>${esc(p.name)}</b> ${posTag(p.src)} ${p.e != null ? `${f3(p.e)}, ${f3(p.n)}` : ""}</span><button type="button" data-delv="${i}">刪除</button></li>`).join("")}</ul>`}
       ${formHtml(cat, d.props)}
+      ${photoBlock(rec)}
       <div class="actions two"><button type="button" class="btn ok" id="saveEdit">儲存修改</button><button type="button" class="btn ghost" id="cancelEdit">返回</button></div>
       <div class="actions"><button type="button" class="btn danger" id="delRec">刪除這一筆</button></div></div>`;
     v.querySelectorAll("[data-delv]").forEach((b) => b.addEventListener("click", () => { d.geom.vertices.splice(+b.dataset.delv, 1); b.closest("li").remove(); }));
     $("#cancelEdit", v).onclick = () => { editing = null; render(); };
-    $("#delRec", v).onclick = () => { if (confirm(`刪除 ${rec.name}？`)) { S.records = S.records.filter((r) => r.uid !== rec.uid); save(); editing = null; render(); toast(`已刪除 ${rec.name}`); } };
+    // 照片直接存（不必按「儲存修改」）；重畫前先保留表單上還沒存的修改
+    wirePhotos(v, rec, cat, () => { rec.edited = Date.now(); save(); const keep = [...v.querySelectorAll("[data-f]")].map((el) => [el.dataset.f, el.value]); renderEdit(v); keep.forEach(([k, val]) => { const el = v.querySelector(`[data-f="${k}"]`); if (el) el.value = val; }); });
+    $("#delRec", v).onclick = () => { if (confirm(`刪除 ${rec.name}${rec.photos?.length ? `（含照片 ${rec.photos.length} 張）` : ""}？`)) { dropPhotos(rec); S.records = S.records.filter((r) => r.uid !== rec.uid); save(); editing = null; render(); toast(`已刪除 ${rec.name}`); } };
     $("#saveEdit", v).onclick = () => {
       v.querySelectorAll("[data-f]").forEach((el) => {
         const f = fieldsOf(cat).find((x) => x.code === el.dataset.f), raw = el.value.trim();
@@ -2931,13 +3184,35 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
 
   // ---------- 匯出 ----------
+  /** 照片在 zip 裡的檔名：photos/點名_1.jpg */
+  const photoFile = (r, i) => `photos/${M.safeName(r.name)}_${i + 1}.jpg`;
   function exportJson() {
     return { format: "ladm-field-1", app: "LADM 外業調查", version: VERSION, exported: new Date().toISOString(), surveyor: S.settings.surveyor || null, crs: "EPSG:3825",
-      records: S.records.map(({ uid: id, layer, name, props, geom, time }) => ({ uid: id, layer, name, props, geom, time })) };
+      records: S.records.map((r) => {
+        const { uid: id, layer, name, props, geom, time } = r;
+        const o = { uid: id, layer, name, props, geom, time };
+        if (r.photos?.length) o.photos = r.photos.map((p, i) => ({ file: photoFile(r, i), taken: new Date(p.taken).toISOString(), w: p.w, h: p.h }));
+        return o;
+      }) };
   }
-  function download(blob, name, text) {
-    if (window.AndroidFiles && text != null) {
-      const r = window.AndroidFiles.save(name, text, blob.type || "application/octet-stream");
+  /** 有照片時匯出 .zip（data.json＋photos/），沒有照片時匯出 .json */
+  async function exportPackage() {
+    const j = exportJson();
+    if (!photoCount()) return { name: `外業調查-${stamp()}.json`, text: JSON.stringify(j, null, 1) };
+    const files = [{ name: "data.json", data: JSON.stringify(j, null, 1) }];
+    let lost = 0;
+    for (const r of S.records) for (const [i, p] of (r.photos || []).entries()) {
+      const o = await PH.get(p.id);
+      if (!o) { lost++; continue; }
+      files.push({ name: photoFile(r, i), data: new Uint8Array(await o.blob.arrayBuffer()), date: p.taken });
+    }
+    if (lost) toast(`有 ${lost} 張照片已不在這台裝置上，未匯出`);
+    return { name: `外業調查-${stamp()}.zip`, bytes: M.zip(files) };
+  }
+  function download(blob, name, text, bytes) {
+    if (window.AndroidFiles && (text != null || bytes)) {
+      const r = bytes ? (window.AndroidFiles.saveBase64 ? window.AndroidFiles.saveBase64(name, M.b64(bytes), blob.type || "application/zip") : "ERROR:這個 App 版本不能存照片，請更新 App")
+        : window.AndroidFiles.save(name, text, blob.type || "application/octet-stream");
       if (String(r).startsWith("ERROR:")) toast(String(r).slice(6)); else toast(`已存到 ${r}`);
       return !String(r).startsWith("ERROR:");
     }
@@ -2947,11 +3222,12 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   const stamp = () => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`; };
   function toCsv() {
     const q = (s) => (/[",\n]/.test(String(s ?? "")) ? `"${String(s).replace(/"/g, '""')}"` : String(s ?? ""));
-    const rows = [["點名", "N", "E", "H", "類別", "圖層", "所屬段", "屬性", "坐標來源", "精度"]];
+    const rows = [["點名", "N", "E", "H", "類別", "圖層", "所屬段", "屬性", "坐標來源", "精度", "照片"]];
     for (const r of S.records) {
       const c = catOf(r), attrs = Object.entries(r.props).map(([k, v]) => `${k}=${v}`).join("; ");
       const pts = r.geom.kind === "point" ? [{ ...r.geom, name: r.name }] : r.geom.vertices;
-      for (const p of pts) rows.push([p.name, p.n, p.e, p.h, c.label, r.layer, r.geom.kind === "point" ? "" : r.name, attrs, p.src, p.acc]);
+      const ph = (r.photos || []).map((_, i) => photoFile(r, i).slice(7)).join(" ");
+      for (const p of pts) rows.push([p.name, p.n, p.e, p.h, c.label, r.layer, r.geom.kind === "point" ? "" : r.name, attrs, p.src, p.acc, ph]);
     }
     return "﻿" + rows.map((r) => r.map(q).join(",")).join("\r\n");
   }
@@ -2959,38 +3235,58 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     const n = S.records.length;
     v.innerHTML = `
       <div class="card"><h2>匯出到平台</h2>
-        <p class="hint">共 ${n} 筆${S.exportedAt ? `，上次匯出：${new Date(S.exportedAt).toLocaleString("zh-TW")}` : ""}。檔案會存到手簿的「下載${window.AndroidFiles ? "／LADM外業調查" : ""}」資料夾；在平台「資料 → RTK 測量檔自動分類」選這個檔案，就會依類別匯入。</p>
-        <div class="actions"><button type="button" class="btn" id="expJson" ${n ? "" : "disabled"}>匯出給平台（.json）</button>
+        <p class="hint">共 ${n} 筆${photoCount() ? `、照片 ${photoCount()} 張` : ""}${S.exportedAt ? `，上次匯出：${new Date(S.exportedAt).toLocaleString("zh-TW")}` : ""}。檔案會存到手簿的「下載${window.AndroidFiles ? "／LADM外業調查" : ""}」資料夾；在平台「資料 → RTK 測量檔自動分類」選這個檔案，就會依類別匯入${photoCount() ? "，照片會跟著各點位" : ""}。</p>
+        <div class="actions"><button type="button" class="btn" id="expJson" ${n ? "" : "disabled"}>匯出給平台（${photoCount() ? ".zip，含照片" : ".json"}）</button>
         <button type="button" class="btn ghost" id="expCsv" ${n ? "" : "disabled"}>匯出 CSV（Excel 看用）</button></div>
         <div class="warnbox">資料只存在這台手簿的瀏覽器裡。每天收工前請匯出一次，並把檔案複製到電腦。</div>
       </div>
       <div class="card"><h2>還原或接續</h2>
-        <p class="hint">選一個之前匯出的 .json，接在目前資料後面（相同點名會略過）。</p>
-        <input type="file" id="impJson" accept=".json,application/json">
+        <p class="hint">選一個之前匯出的 .json 或 .zip，接在目前資料後面（相同點名會略過）。</p>
+        <input type="file" id="impJson" accept=".json,.zip,application/json,application/zip">
       </div>
       <div class="card"><h2>清除</h2>
         <p class="hint">確認已匯出並複製到電腦後，再清除這台手簿上的資料。</p>
         <div class="actions"><button type="button" class="btn danger" id="clearAll" ${n ? "" : "disabled"}>清除全部 ${n} 筆</button></div>
       </div>`;
-    $("#expJson", v).onclick = () => {
-      const text = JSON.stringify(exportJson(), null, 1);
-      const ok = download(new Blob([text], { type: "application/json" }), `外業調查-${stamp()}.json`, text);
+    $("#expJson", v).onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; const t0 = b.textContent; b.textContent = "打包中…";
+      let pk;
+      try { pk = await exportPackage(); } catch (e) { toast(`匯出失敗：${e.message}`); b.disabled = false; b.textContent = t0; return; }
+      b.disabled = false; b.textContent = t0;
+      const ok = pk.bytes ? download(new Blob([pk.bytes], { type: "application/zip" }), pk.name, null, pk.bytes)
+        : download(new Blob([pk.text], { type: "application/json" }), pk.name, pk.text);
       if (ok === false) return;
       S.exportedAt = Date.now(); save(); renderExport(v); if (!window.AndroidFiles) toast("已匯出");
     };
     $("#expCsv", v).onclick = () => { const text = toCsv(); download(new Blob([text], { type: "text/csv" }), `外業調查-${stamp()}.csv`, text); };
     $("#impJson", v).onchange = async (e) => {
       try {
-        const j = JSON.parse(await e.target.files[0].text());
+        const file = e.target.files[0];
+        let j, files = null;
+        if (/\.zip$/i.test(file.name)) {
+          files = await M.unzip(new Uint8Array(await file.arrayBuffer()));
+          if (!files.has("data.json")) throw new Error("zip 裡沒有 data.json");
+          j = JSON.parse(new TextDecoder().decode(files.get("data.json")));
+        } else j = JSON.parse(await file.text());
         if (j.format !== "ladm-field-1") throw new Error("不是外業調查匯出的檔案");
-        const names = allNames(); let k = 0;
-        for (const r of j.records) if (!names.has(r.name)) { S.records.push({ ...r, uid: r.uid || uid() }); k++; }
-        save(); toast(`已加入 ${k} 筆`); render();
+        const names = allNames(); let k = 0, kp = 0;
+        for (const r of j.records) {
+          if (names.has(r.name)) continue;
+          const rec = { ...r, uid: r.uid && !S.records.some((x) => x.uid === r.uid) ? r.uid : uid(), photos: [] };
+          for (const p of r.photos || []) {
+            const data = files?.get(p.file); if (!data) continue;
+            const id = "ph" + uid(), blob = new Blob([data], { type: "image/jpeg" }), taken = Date.parse(p.taken) || Date.now();
+            await PH.put({ id, rec: rec.uid, blob, w: p.w, h: p.h, taken, size: blob.size, added: Date.now() });
+            rec.photos.push({ id, taken, w: p.w, h: p.h, size: blob.size }); kp++;
+          }
+          S.records.push(rec); k++;
+        }
+        save(); toast(`已加入 ${k} 筆${kp ? `、照片 ${kp} 張` : ""}`); render();
       } catch (err) { toast(`讀不到：${err.message}`); }
     };
     $("#clearAll", v).onclick = () => {
       if (!S.exportedAt && !confirm("還沒有匯出過，清除後資料就不見了。確定？")) return;
-      if (confirm(`確定清除 ${n} 筆？`)) { S.records = []; S.draft = null; save(); render(); toast("已清除"); }
+      if (confirm(`確定清除 ${n} 筆${photoCount() ? `（含照片 ${photoCount()} 張）` : ""}？`)) { S.records = []; S.draft = null; PH.clear().catch(() => {}); PH.urls.clear(); save(); render(); toast("已清除"); }
     };
   }
 
@@ -3010,6 +3306,9 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         <label class="field"><span>每點平均秒數</span><select id="sAvg">${[0, 3, 5, 10, 20].map((s) => `<option value="${s}" ${+st.avgSec === s ? "selected" : ""}>${s ? `${s} 秒` : "不平均（取當下）"}</option>`).join("")}</select></label>
         <label class="field"><span>精度門檻（m）</span><input id="sAcc" inputmode="decimal" value="${esc(st.accMax)}"></label>
       </div>
+      <h3>照片</h3>
+      <label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sCap" style="width:auto;min-height:0" ${st.photoCaption ? "checked" : ""}> <span>照片底部加註點名、拍攝時間與坐標</span></label>
+      <label class="field"><span>照片大小</span><select id="sPx">${[[1280, "1280 像素（約 0.2 MB）"], [1600, "1600 像素（約 0.35 MB，建議）"], [2400, "2400 像素（約 0.8 MB）"]].map(([px, t]) => `<option value="${px}" ${+st.photoPx === px ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <div class="actions"><button type="button" class="btn" id="saveSet">儲存設定</button></div></div>
       <div class="card"><h2>RTK 位置怎麼進來</h2>
         ${support().android ? `<p class="hint"><b>App 版連 RTK 接收機</b>：先在系統藍牙設定配對接收機，設定選「RTK 接收機：藍牙」，按右上角「連接接收機」選它。App 用藍牙 SPP 讀接收機輸出的 NMEA（GGA、GST）。</p>` : ""}
@@ -3021,7 +3320,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     $("#saveSet", v).onclick = () => {
       const src = $("#sSrc", v).value;
       if (src !== st.gpsSource && G.active) stopPos();
-      st.surveyor = $("#sSurveyor", v).value.trim(); st.posMode = $("#sMode", v).value; st.avgSec = +$("#sAvg", v).value; st.gpsSource = src; st.rtkOnly = $("#sRtkOnly", v).checked;
+      st.surveyor = $("#sSurveyor", v).value.trim(); st.posMode = $("#sMode", v).value; st.avgSec = +$("#sAvg", v).value; st.gpsSource = src; st.rtkOnly = $("#sRtkOnly", v).checked; st.photoCaption = $("#sCap", v).checked; st.photoPx = +$("#sPx", v).value;
       const a = +$("#sAcc", v).value; if (a > 0) st.accMax = a;
       save(); paintGps(); toast("設定已儲存");
     };
@@ -3033,7 +3332,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   // 安裝成 App（PWA）：https 網址下註冊離線快取
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});
   window.addEventListener("beforeunload", (e) => { if (S.draft?.geom?.vertices?.length) { e.preventDefault(); e.returnValue = ""; } });
-  window.FIELD = { state: () => S, CATS, feedNmea, nmeaOk, _sim: () => { G.active = true; G.conn = { kind: "test", close: async () => {} }; paintGps(); } };
+  window.FIELD = { state: () => S, CATS, feedNmea, nmeaOk, PH, exportPackage, _sim: () => { G.active = true; G.conn = { kind: "test", close: async () => {} }; paintGps(); } };
   render();
 })();
 
