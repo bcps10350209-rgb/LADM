@@ -66,6 +66,9 @@ public class MainActivity extends Activity {
     private String pendingConnect;
     private volatile BluetoothSocket socket;
     private volatile Thread reader;
+    private volatile OutputStream btOut;      // 寫進接收機（RTK 改正數）
+    private volatile String lastGga;          // 接收機最新 GGA（送給 e-GNSS）
+    private final Ntrip ntrip = new Ntrip();
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -262,6 +265,10 @@ public class MainActivity extends Activity {
         }));
     }
 
+    private void ntripStatus(String state, String msg, long bytes) {
+        js("window.__ntripStatus && window.__ntripStatus(" + JSONObject.quote(state) + "," + JSONObject.quote(msg == null ? "" : msg) + "," + bytes + ")");
+    }
+
     private void status(String state, String msg) {
         js("window.__gnssStatus && window.__gnssStatus(" + JSONObject.quote(state) + "," + JSONObject.quote(msg == null ? "" : msg) + ")");
     }
@@ -304,11 +311,16 @@ public class MainActivity extends Activity {
             final BluetoothSocket mine = sk;
             if (Thread.currentThread().isInterrupted()) { try { mine.close(); } catch (IOException ignored) { } return; }
             socket = mine;
+            try { btOut = mine.getOutputStream(); } catch (IOException e) { btOut = null; }
             status("connected", dev.getName());
             try (BufferedReader br = new BufferedReader(new InputStreamReader(mine.getInputStream(), StandardCharsets.US_ASCII))) {
                 String line;
                 while (!Thread.currentThread().isInterrupted() && (line = br.readLine()) != null) {
-                    if (line.startsWith("$")) js("window.__nmea && window.__nmea(" + JSONObject.quote(line) + ")");
+                    int d = line.indexOf('$');
+                    if (d < 0) continue;
+                    if (d > 0) line = line.substring(d);                    // 改正數與 NMEA 混在同一條線時，去掉前面的雜訊
+                    if (line.length() > 6 && line.startsWith("GGA,", 3)) lastGga = line.trim();
+                    js("window.__nmea && window.__nmea(" + JSONObject.quote(line) + ")");
                 }
                 if (socket == mine) status("closed", "接收機已斷線。");
             } catch (IOException e) {
@@ -323,6 +335,9 @@ public class MainActivity extends Activity {
     }
 
     private void closeSocket() {
+        ntrip.stop();
+        btOut = null;
+        lastGga = null;
         BluetoothSocket sk = socket;
         socket = null;
         Thread t = reader;
@@ -387,6 +402,61 @@ public class MainActivity extends Activity {
         public void disconnect() {
             closeSocket();
             status("closed", "");
+        }
+
+        // ---------------- e-GNSS（NTRIP）改正數 ----------------
+        private Ntrip.Config config(String json) throws org.json.JSONException {
+            JSONObject o = new JSONObject(json);
+            Ntrip.Config c = new Ntrip.Config();
+            c.host = o.optString("host", "").trim();
+            c.port = o.optInt("port", 2101);
+            c.mount = o.optString("mount", "").trim().replaceFirst("^/", "");
+            c.user = o.optString("user", "");
+            c.pass = o.optString("pass", "");
+            return c;
+        }
+
+        /** 開始接收改正數並寫進接收機（接收機要先連上） */
+        @JavascriptInterface
+        public void ntripStart(String json) {
+            final Ntrip.Config c;
+            try { c = config(json); } catch (Exception e) { ntripStatus("error", "設定格式錯誤", 0); return; }
+            ntrip.start(c, new Ntrip.Sink() {
+                @Override public void rtcm(byte[] buf, int len) throws IOException {
+                    OutputStream o = btOut;
+                    if (o == null) return;
+                    synchronized (o) { o.write(buf, 0, len); o.flush(); }
+                }
+                @Override public String gga() { return lastGga; }
+                @Override public void status(String state, String msg, long bytes) { ntripStatus(state, msg, bytes); }
+            });
+        }
+
+        @JavascriptInterface
+        public void ntripStop() {
+            ntrip.stop();
+        }
+
+        /** 取得掛載點清單，結果送到 window.__ntripTable({mounts:[[名稱,說明,格式,GGA]]} 或 {error}) */
+        @JavascriptInterface
+        public void ntripSourceTable(String json) {
+            new Thread(() -> {
+                String res;
+                try {
+                    JSONArray arr = new JSONArray();
+                    for (String[] m : Ntrip.sourceTable(config(json))) {
+                        JSONArray a = new JSONArray();
+                        for (String x : m) a.put(x);
+                        arr.put(a);
+                    }
+                    res = "{\"mounts\":" + arr + "}";
+                } catch (Exception e) {
+                    String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                    if (e instanceof java.net.UnknownHostException) m = "找不到伺服器（手簿有網路嗎？）";
+                    res = "{\"error\":" + JSONObject.quote(m) + "}";
+                }
+                js("window.__ntripTable && window.__ntripTable(" + res + ")");
+            }, "ntrip-table").start();
         }
 
         @JavascriptInterface

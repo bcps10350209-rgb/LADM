@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- 定位：手簿內建 GNSS 或 RTK 軟體的模擬位置 -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- 藍牙：連 RTK 接收機讀 NMEA（Android 12 以上用 BLUETOOTH_CONNECT） -->

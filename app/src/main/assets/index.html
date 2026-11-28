@@ -106,6 +106,10 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
 .phn { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .viewer { align-items: center; justify-content: center; background: rgba(0,0,0,.9); }
 .viewer img { max-width: 100%; max-height: 100%; object-fit: contain; }
+/* e-GNSS 改正數狀態 */
+.gps-txt .ntrip { font-size: 12.5px; color: #c9d3db; }
+.gps-txt .ntrip.ok { color: #8fe3a8; } .gps-txt .ntrip.warn { color: #ffd166; } .gps-txt .ntrip.bad { color: #ff9a94; }
+.gps-txt .ntrip[hidden] { display: none; }
 
 </style>
 </head>
@@ -116,6 +120,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     <div class="gps-txt">
       <b id="gpsMode">定位</b>
       <span id="gpsLine">尚未開始</span>
+      <span id="ntripLine" class="ntrip" hidden></span>
     </div>
   </div>
   <button type="button" id="gpsBtn" class="gps-btn">開始定位</button>
@@ -2756,8 +2761,28 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   window.__gnssStatus = (state, msg) => {
     if (!G.conn || G.conn.kind !== "android") return;
     if (state === "connecting") { G.error = null; G.connecting = msg; paintGps(); }
-    else if (state === "connected") { G.error = null; G.connecting = null; G.active = true; toast(`已連線：${msg}`); paintGps(); }
-    else if (state === "error" || state === "closed") { if (msg) G.error = msg; G.connecting = null; G.conn = null; G.active = false; G.last = null; paintGps(); }
+    else if (state === "connected") { G.error = null; G.connecting = null; G.active = true; toast(`已連線：${msg}`); startNtrip(); paintGps(); }
+    else if (state === "error" || state === "closed") { if (msg) G.error = msg; G.connecting = null; G.conn = null; G.active = false; G.last = null; G.ntrip = null; paintGps(); }
+  };
+  // ---------- e-GNSS（NTRIP）改正數：App 用手簿網路取得，經藍牙寫進接收機 ----------
+  const ntripCfg = () => (S.settings.ntrip ||= { on: false, host: "", port: 2101, mount: "", user: "", pass: "" });
+  const ntripReady = () => { const c = ntripCfg(); return c.on && c.host && c.mount; };
+  function startNtrip() {
+    const A = window.AndroidGnss;
+    if (!A?.ntripStart || G.conn?.kind !== "android" || !G.active) return;
+    if (!ntripReady()) { A.ntripStop?.(); G.ntrip = null; return; }
+    const c = ntripCfg();
+    G.ntrip = { state: "connecting", msg: "", bytes: 0, t: Date.now(), rate: 0 };
+    A.ntripStart(JSON.stringify({ host: c.host, port: +c.port || 2101, mount: c.mount, user: c.user, pass: c.pass }));
+  }
+  window.__ntripStatus = (state, msg, bytes) => {
+    if (G.conn?.kind !== "android") return;
+    if (state === "stopped") { G.ntrip = null; paintGps(); return; }
+    const prev = G.ntrip, t = Date.now();
+    const rate = prev && state === "data" && t > prev.t ? (bytes - prev.bytes) / ((t - prev.t) / 1000) : prev?.rate || 0;
+    G.ntrip = { state, msg, bytes, t, rate, since: state === "data" ? prev?.since || t : null };
+    if (state === "error") toast(`e-GNSS：${msg}`);
+    paintGps();
   };
   function closeSheet() { $("#btSheet")?.remove(); }
   function connectAndroid() {
@@ -2802,7 +2827,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
   async function stopPos(keepError) {
     if (G.watch != null) navigator.geolocation.clearWatch(G.watch);
-    const c = G.conn; G.watch = null; G.conn = null; G.active = false; G.last = null;
+    const c = G.conn; G.watch = null; G.conn = null; G.active = false; G.last = null; G.ntrip = null;
     if (!keepError) G.error = null;
     if (c) await c.close();
     paintGps();
@@ -2825,6 +2850,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
   const SRC_NAME = { system: "手簿定位", receiver: "RTK 接收機", serial: "RTK 接收機（藍牙／USB）", ble: "RTK 接收機（BLE）", android: "RTK 接收機（藍牙）" };
   function paintGps() {
+    paintNtrip();
     const dot = $("#gpsDot"), line = $("#gpsLine"), mode = $("#gpsMode"), btn = $("#gpsBtn");
     const recv = S.settings.gpsSource !== "system";
     mode.textContent = S.settings.posMode === "gps" ? (G.last?.src === "nmea" ? `接收機・${FIX[G.last.fix]}` : SRC_NAME[S.settings.gpsSource]) : { manual: "手動輸入坐標", later: "稍後合併坐標" }[S.settings.posMode];
@@ -2839,6 +2865,19 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     dot.classList.add(!fixOk ? (G.last.fix === 5 ? "fair" : "bad") : a == null ? "good" : a <= S.settings.accMax ? "good" : a <= 0.5 ? "fair" : "bad");
     const extra = G.last.src === "nmea" ? `${G.last.sats ? `・${G.last.sats} 顆` : ""}${a == null && G.last.hdop ? `・HDOP ${G.last.hdop}` : ""}` : "";
     line.textContent = `E ${f3(G.last.e)}  N ${f3(G.last.n)}  ${a != null ? `±${a < 1 ? a.toFixed(3) : a.toFixed(1)} m` : ""}${extra}`;
+  }
+  /** 改正數狀態（只有 App 版連接收機且開啟 e-GNSS 時顯示） */
+  function paintNtrip() {
+    const el = $("#ntripLine"); if (!el) return;
+    const n = G.ntrip, show = G.conn?.kind === "android" && G.active && ntripCfg().on;
+    el.hidden = !show; el.className = "ntrip";
+    if (!show) return;
+    const age = G.last?.src === "nmea" && G.last.age != null ? `・齡期 ${G.last.age.toFixed(0)} 秒` : "";
+    if (!n) { el.textContent = ntripReady() ? "e-GNSS：準備中…" : "e-GNSS：設定未完成（到「設定」填伺服器與掛載點）"; el.classList.add("warn"); return; }
+    if (n.state === "connecting") { el.textContent = `e-GNSS：連線中 ${n.msg}`; return; }
+    if (n.state === "connected") { el.textContent = `e-GNSS：已登入，等待改正數…`; return; }
+    if (n.state === "data") { el.textContent = `e-GNSS：接收中 ${(n.bytes / 1024).toFixed(1)} KB${n.rate ? `（${Math.round(n.rate)} B/s）` : ""}${age}`; el.classList.add("ok"); return; }
+    el.textContent = `e-GNSS：${n.msg}`; el.classList.add(n.state === "error" ? "bad" : "warn");
   }
   /** 取樣平均 avgSec 秒；回傳 { e, n, h, acc, sd, samples, fix… } */
   function capture() {
@@ -3306,13 +3345,24 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         <label class="field"><span>每點平均秒數</span><select id="sAvg">${[0, 3, 5, 10, 20].map((s) => `<option value="${s}" ${+st.avgSec === s ? "selected" : ""}>${s ? `${s} 秒` : "不平均（取當下）"}</option>`).join("")}</select></label>
         <label class="field"><span>精度門檻（m）</span><input id="sAcc" inputmode="decimal" value="${esc(st.accMax)}"></label>
       </div>
+      ${support().android ? (() => { const c = ntripCfg(); return `<h3>RTK 改正數（e-GNSS）</h3>
+      <p class="hint">App 用手簿網路連 e-GNSS，取得改正數後經藍牙送給接收機；接收機不需 SIM 卡，也不必開廠商 App。帳號資料只存在這台手簿。</p>
+      <label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="nOn" style="width:auto;min-height:0" ${c.on ? "checked" : ""}> <span>連接收機時自動接收 e-GNSS 改正數</span></label>
+      <div class="row2"><label class="field"><span>伺服器位址</span><input id="nHost" value="${esc(c.host)}" placeholder="IP 或網址" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"></label>
+        <label class="field"><span>埠號</span><input id="nPort" value="${esc(c.port)}" inputmode="numeric"></label></div>
+      <div class="row2"><label class="field"><span>帳號</span><input id="nUser" value="${esc(c.user)}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username"></label>
+        <label class="field"><span>密碼</span><input id="nPass" type="password" value="${esc(c.pass)}" autocomplete="current-password"></label></div>
+      <label class="field"><span>掛載點 <small>（例如 VBS-RTK 虛擬基準站）</small></span><input id="nMount" value="${esc(c.mount)}" list="nMounts" autocapitalize="off" autocorrect="off" spellcheck="false"><datalist id="nMounts"></datalist></label>
+      <div class="actions two"><button type="button" class="btn ghost" id="nTable">取得掛載點清單</button><button type="button" class="btn ghost" id="nShow">顯示密碼</button></div>
+      <div id="nTableBox"></div>
+      <p class="hint">伺服器位址、埠號、帳號密碼請依國土測繪中心 e-GNSS 帳號通知填寫。按「儲存設定」後，連接收機時就會自動開始；已連著接收機時會立刻重新連 e-GNSS。</p>`; })() : ""}
       <h3>照片</h3>
       <label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sCap" style="width:auto;min-height:0" ${st.photoCaption ? "checked" : ""}> <span>照片底部加註點名、拍攝時間與坐標</span></label>
       <label class="field"><span>照片大小</span><select id="sPx">${[[1280, "1280 像素（約 0.2 MB）"], [1600, "1600 像素（約 0.35 MB，建議）"], [2400, "2400 像素（約 0.8 MB）"]].map(([px, t]) => `<option value="${px}" ${+st.photoPx === px ? "selected" : ""}>${t}</option>`).join("")}</select></label>
       <div class="actions"><button type="button" class="btn" id="saveSet">儲存設定</button></div></div>
       <div class="card"><h2>RTK 位置怎麼進來</h2>
-        ${support().android ? `<p class="hint"><b>App 版連 RTK 接收機</b>：先在系統藍牙設定配對接收機，設定選「RTK 接收機：藍牙」，按右上角「連接接收機」選它。App 用藍牙 SPP 讀接收機輸出的 NMEA（GGA、GST）。</p>` : ""}
-        <p class="hint"><b>直接連 RTK 接收機</b>：在設定選「RTK 接收機」，按右上角「連接接收機」，從清單選接收機（藍牙要先在系統配對）。程式讀接收機輸出的 NMEA：GGA（位置、解類型、衛星數）與 GST（精度）。請在接收機或其設定軟體開啟 GGA 輸出（建議 1 Hz，並開 GST）。RTK 改正數要由接收機自己取得（內建網路、電台，或其他程式先設定好）；接收機同一時間通常只能連一個程式。這個功能需要 Android 版 Chrome 支援 Web Serial（藍牙 SPP、USB）或 Web Bluetooth（BLE）。</p>
+        ${support().android ? `<p class="hint"><b>App 版連 RTK 接收機</b>：先在系統藍牙設定配對接收機，設定選「RTK 接收機：藍牙」，按右上角「連接接收機」選它。App 用藍牙 SPP 讀接收機輸出的 NMEA（GGA、GST）。要固定解，接收機必須收到 RTK 改正數：在上面「RTK 改正數（e-GNSS）」填帳號後，App 會自動經手簿網路取得並送給接收機（定位列下方會顯示「e-GNSS：接收中」）。若接收機已用內建 SIM 卡或電台收改正數，這裡不要開啟。</p>` : ""}
+        <p class="hint"><b>直接連 RTK 接收機</b>：在設定選「RTK 接收機」，按右上角「連接接收機」，從清單選接收機（藍牙要先在系統配對）。程式讀接收機輸出的 NMEA：GGA（位置、解類型、衛星數）與 GST（精度）。請在接收機或其設定軟體開啟 GGA 輸出（建議 1 Hz，並開 GST）。網頁版不能連 e-GNSS，RTK 改正數要由接收機自己取得（內建網路、電台，或其他程式先設定好）；接收機同一時間通常只能連一個程式。這個功能需要 Android 版 Chrome 支援 Web Serial（藍牙 SPP、USB）或 Web Bluetooth（BLE）。</p>
         <p class="hint"><b>手簿定位</b>讀的是手簿（Android）系統的位置。手簿內建 GNSS 或接 RTK 接收機時，用 RTK 軟體或 NTRIP 程式的「模擬位置（Mock location）」把 RTK 解輸出給系統，這裡就是公分級；否則只有一般手機精度（約 3–10 m）。綠點代表精度在門檻內。</p>
         <p class="hint">坐標由經緯度換算成 TWD97 TM2 119 分帶。使用內政部 e-GNSS 時，輸出即為 TWD97 參考框架。高程是定位來源給的值，多半是橢球高；需要正高請用「手動輸入」或在平台以 RTK 點檔為準。</p>
         <p class="hint"><b>手動輸入</b>：抄 RTK 軟體畫面上的 E、N、H。<b>稍後合併</b>：只填屬性，在 RTK 軟體用同一個點名測，回辦公室在平台同時選 RTK 點檔即可。</p>
@@ -3322,8 +3372,34 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       if (src !== st.gpsSource && G.active) stopPos();
       st.surveyor = $("#sSurveyor", v).value.trim(); st.posMode = $("#sMode", v).value; st.avgSec = +$("#sAvg", v).value; st.gpsSource = src; st.rtkOnly = $("#sRtkOnly", v).checked; st.photoCaption = $("#sCap", v).checked; st.photoPx = +$("#sPx", v).value;
       const a = +$("#sAcc", v).value; if (a > 0) st.accMax = a;
+      if ($("#nOn", v)) {
+        Object.assign(ntripCfg(), readNtripForm(v));
+        if (G.conn?.kind === "android" && G.active) startNtrip();
+      }
       save(); paintGps(); toast("設定已儲存");
     };
+    if ($("#nOn", v)) {
+      $("#nShow", v).onclick = (e) => { const p = $("#nPass", v), show = p.type === "password"; p.type = show ? "text" : "password"; e.currentTarget.textContent = show ? "隱藏密碼" : "顯示密碼"; };
+      $("#nTable", v).onclick = (e) => {
+        const b = e.currentTarget, c = readNtripForm(v), box = $("#nTableBox", v);
+        if (!c.host) { box.innerHTML = `<p class="errbox">請先填伺服器位址與埠號。</p>`; return; }
+        b.disabled = true; b.textContent = "讀取中…"; box.innerHTML = "";
+        window.__ntripTable = (r) => {
+          window.__ntripTable = null; b.disabled = false; b.textContent = "取得掛載點清單";
+          if (r.error) { box.innerHTML = `<p class="errbox">無法取得清單：${esc(r.error)}</p>`; return; }
+          if (!r.mounts.length) { box.innerHTML = `<p class="warnbox">伺服器沒有列出掛載點。</p>`; return; }
+          $("#nMounts", v).innerHTML = r.mounts.map((m) => `<option value="${esc(m[0])}">${esc(m[1])}</option>`).join("");
+          box.innerHTML = `<p class="hint">點一個掛載點帶入（VBS、VRS 等虛擬基準站會用接收機的位置產生改正數）：</p><div class="sheet-list">${r.mounts.map((m) => `<button type="button" class="btn ghost" data-mount="${esc(m[0])}">${esc(m[0])}<br><small>${esc([m[1], m[2], m[3] === "1" ? "需傳送位置" : ""].filter(Boolean).join("・"))}</small></button>`).join("")}</div>`;
+          box.querySelectorAll("[data-mount]").forEach((x) => x.addEventListener("click", () => { $("#nMount", v).value = x.dataset.mount; box.innerHTML = `<p class="hint">已選 ${esc(x.dataset.mount)}，記得按「儲存設定」。</p>`; }));
+        };
+        window.AndroidGnss.ntripSourceTable(JSON.stringify({ host: c.host, port: +c.port || 2101, user: c.user, pass: c.pass }));
+      };
+    }
+  }
+
+  function readNtripForm(v) {
+    return { on: $("#nOn", v).checked, host: $("#nHost", v).value.trim().replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, ""), port: +$("#nPort", v).value || 2101,
+      mount: $("#nMount", v).value.trim().replace(/^\//, ""), user: $("#nUser", v).value.trim(), pass: $("#nPass", v).value };
   }
 
   // ------------------------------------------------------------------
