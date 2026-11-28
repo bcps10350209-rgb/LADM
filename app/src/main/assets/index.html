@@ -3223,6 +3223,24 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
 
   // ---------- 匯出 ----------
+  /** App 版匯出後：說明檔案在哪裡、怎麼拿到電腦，並可直接傳送 */
+  function savedSheet(name) {
+    const F = window.AndroidFiles;
+    closeSheet();
+    const sh = document.createElement("div");
+    sh.id = "btSheet"; sh.className = "sheet";
+    sh.innerHTML = `<div class="sheet-card"><h2>已匯出</h2>
+      <p><b>${esc(name)}</b><br><span class="hint">存在手簿的「下載 → LADM外業調查」資料夾</span></p>
+      <div class="actions">${F.share ? `<button type="button" class="btn" id="shareNow">傳送檔案（LINE、Email、雲端硬碟、藍牙…）</button>` : ""}
+        <button type="button" class="btn ghost" id="shareClose">完成</button></div>
+      <p class="hint"><b>用 USB 線拿到電腦</b>：手簿接上電腦，手簿上選「檔案傳輸」；在電腦打開「本機 → 手簿名稱 → 內部儲存空間 → Download → LADM外業調查」。看不到新檔案時，把 USB 線拔掉重插（電腦會重新讀取）。</p></div>`;
+    document.body.append(sh);
+    $("#shareNow", sh)?.addEventListener("click", () => {
+      if (F.canShare && !F.canShare()) { toast("檔案還在準備中，請再按一次"); return; }
+      F.share(name); closeSheet();
+    });
+    $("#shareClose", sh).onclick = closeSheet;
+  }
   /** 照片在 zip 裡的檔名：photos/點名_1.jpg */
   const photoFile = (r, i) => `photos/${M.safeName(r.name)}_${i + 1}.jpg`;
   function exportJson() {
@@ -3295,7 +3313,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       const ok = pk.bytes ? download(new Blob([pk.bytes], { type: "application/zip" }), pk.name, null, pk.bytes)
         : download(new Blob([pk.text], { type: "application/json" }), pk.name, pk.text);
       if (ok === false) return;
-      S.exportedAt = Date.now(); save(); renderExport(v); if (!window.AndroidFiles) toast("已匯出");
+      S.exportedAt = Date.now(); save(); renderExport(v); if (!window.AndroidFiles) toast("已匯出"); else savedSheet(pk.name);
     };
     $("#expCsv", v).onclick = () => { const text = toCsv(); download(new Blob([text], { type: "text/csv" }), `外業調查-${stamp()}.csv`, text); };
     $("#impJson", v).onchange = async (e) => {

@@ -12,6 +12,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -69,6 +70,8 @@ public class MainActivity extends Activity {
     private volatile OutputStream btOut;      // 寫進接收機（RTK 改正數）
     private volatile String lastGga;          // 接收機最新 GGA（送給 e-GNSS）
     private final Ntrip ntrip = new Ntrip();
+    private volatile Uri lastSaved;           // 最近匯出的檔案（給「傳送」用）
+    private volatile String lastMime;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -487,6 +490,26 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** 用 LINE、Email、雲端硬碟、藍牙等傳送剛匯出的檔案 */
+        @JavascriptInterface
+        public boolean canShare() { return lastSaved != null; }
+
+        @JavascriptInterface
+        public void share(String title) {
+            final Uri u = lastSaved;
+            if (u == null) return;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType(lastMime == null ? "application/octet-stream" : lastMime);
+                    i.putExtra(Intent.EXTRA_STREAM, u);
+                    i.putExtra(Intent.EXTRA_SUBJECT, title);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i, "傳送檔案"));
+                } catch (Exception ignored) { }
+            });
+        }
+
         private String write(String name, byte[] data, String mime) {
             try {
                 if (Build.VERSION.SDK_INT >= 29) {
@@ -494,6 +517,7 @@ public class MainActivity extends Activity {
                     v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
                     v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
                     v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/LADM外業調查");
+                    v.put(MediaStore.MediaColumns.IS_PENDING, 1);           // 寫完才讓電腦（USB）與其他 App 看到
                     ContentResolver r = getContentResolver();
                     Uri uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                     if (uri == null) return "ERROR:無法建立檔案";
@@ -501,6 +525,11 @@ public class MainActivity extends Activity {
                         if (os == null) return "ERROR:無法寫入檔案";
                         os.write(data);
                     }
+                    ContentValues done = new ContentValues();
+                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    done.put(MediaStore.MediaColumns.SIZE, data.length);
+                    r.update(uri, done, null, null);
+                    lastSaved = uri; lastMime = mime;
                     return "下載/LADM外業調查/" + name;
                 }
                 if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -513,7 +542,10 @@ public class MainActivity extends Activity {
                 try (FileOutputStream os = new FileOutputStream(f)) {
                     os.write(data);
                 }
-                return f.getAbsolutePath();
+                // Android 9 以前：通知系統有新檔案，電腦（USB）才看得到；同時取得可傳送的位址
+                lastSaved = null; lastMime = mime;
+                MediaScannerConnection.scanFile(MainActivity.this, new String[]{f.getAbsolutePath()}, new String[]{mime}, (path, u) -> { if (u != null) lastSaved = u; });
+                return "下載/LADM外業調查/" + name;
             } catch (Exception e) {
                 return "ERROR:" + e.getMessage();
             }
