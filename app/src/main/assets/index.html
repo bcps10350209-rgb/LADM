@@ -3239,6 +3239,30 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
 
   // ---------- 匯出 ----------
+  /** 匯出前測量人員還沒填：當場補填（或確定不填） */
+  function askSurveyor() {
+    return new Promise((done) => {
+      closeSheet();
+      const sh = document.createElement("div");
+      sh.id = "btSheet"; sh.className = "sheet";
+      sh.innerHTML = `<div class="sheet-card"><h2>還沒填測量人員</h2>
+        <p class="hint">測量人員會記在這次匯入的資料與照片上。現在填，之後的匯出也會自動帶入（可在「設定」修改）。</p>
+        <label class="field"><span>測量人員</span><input id="askSv" autocomplete="name" placeholder="例如：王小明"></label>
+        <div class="actions"><button type="button" class="btn" id="askSvOk">儲存並匯出</button>
+          <button type="button" class="btn ghost" id="askSvSkip">不填，直接匯出</button><button type="button" class="btn ghost" id="askSvCancel">取消</button></div>
+        <p class="hint">不填也可以：在平台匯入時或匯入後（資料 → 測量人員）再補。</p></div>`;
+      document.body.append(sh);
+      const end = (ok) => { closeSheet(); done(ok); };
+      $("#askSvOk", sh).onclick = () => {
+        const val = $("#askSv", sh).value.trim();
+        if (!val) { $("#askSv", sh).focus(); toast("請填測量人員，或選「不填，直接匯出」"); return; }
+        S.settings.surveyor = val; save(); end(true);
+      };
+      $("#askSvSkip", sh).onclick = () => end(true);
+      $("#askSvCancel", sh).onclick = () => end(false);
+      setTimeout(() => $("#askSv", sh)?.focus(), 50);
+    });
+  }
   /** App 版匯出後：說明檔案在哪裡、怎麼拿到電腦，並可直接傳送 */
   function savedSheet(name) {
     const F = window.AndroidFiles;
@@ -3322,7 +3346,8 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         <div class="actions"><button type="button" class="btn danger" id="clearAll" ${n ? "" : "disabled"}>清除全部 ${n} 筆</button></div>
       </div>`;
     $("#expJson", v).onclick = async (ev) => {
-      const b = ev.currentTarget; b.disabled = true; const t0 = b.textContent; b.textContent = "打包中…";
+      const b = ev.currentTarget;
+      if (!S.settings.surveyor && !(await askSurveyor())) return; b.disabled = true; const t0 = b.textContent; b.textContent = "打包中…";
       let pk;
       try { pk = await exportPackage(); } catch (e) { toast(`匯出失敗：${e.message}`); b.disabled = false; b.textContent = t0; return; }
       b.disabled = false; b.textContent = t0;
