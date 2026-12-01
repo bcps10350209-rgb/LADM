@@ -1414,6 +1414,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       RF_TreeHealth: names(["良好", "普通", "衰弱", "枯死"], EXT),
       RF_MarkingType: names(["行車分向線", "分向限制線", "車道線", "禁止變換車道線", "路面邊線", "停止線", "讓路線", "槽化線", "行人穿越道線",
         "禁止臨時停車線", "禁止停車線", "機車停等區線", "自行車道線", "指向線", "其他"], EXT),
+      RF_MarkingAreaType: names(["槽化線", "機車停等區", "禁止停車區（網狀線）", "其他"], EXT),
       RF_MarkColor: names(["白", "黃", "紅", "藍", "其他"], EXT),
       RF_LineStyle: names(["實線", "虛線", "雙實線", "雙虛線", "實虛線"], EXT),
       RF_RoadPave: names(["瀝青混凝土", "排水性瀝青混凝土", "水泥混凝土", "透水性鋪面", "高壓混凝土磚", "碎石", "泥土", "其他"], EXT),
@@ -1430,7 +1431,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       RF_Manhole: "人手孔類（Manhole.Name）", RF_Ramp: "斜坡道（Ramp.Name）", RF_Slopetype: "斜坡道斜角程度（Ramp.Slopetype）", RF_Crosswalk: "行人穿越道（Crosswalk.Name）",
       RF_Condition: "設施狀況（延伸）", RF_LampType: "路燈燈具（延伸）", RF_SignalType: "號誌種類（延伸）", RF_PitType: "樹穴型式（延伸）",
       RF_PileType: "樁位種類（延伸）", RF_PileMark: "樁位標誌材質（延伸）", RF_PileStatus: "樁位現況（延伸）", RF_TreeSpecies: "行道樹樹種（延伸）",
-      RF_TreeHealth: "樹木健康狀況（延伸）", RF_MarkingType: "標線種類（延伸）", RF_MarkColor: "標線顏色（延伸）", RF_LineStyle: "標線線型（延伸）",
+      RF_TreeHealth: "樹木健康狀況（延伸）", RF_MarkingType: "標線種類（延伸）", RF_MarkingAreaType: "面狀標線種類（延伸）", RF_MarkColor: "標線顏色（延伸）", RF_LineStyle: "標線線型（延伸）",
       RF_RoadPave: "路面材質（延伸）", RF_PaveDistress: "路面損壞型態（延伸）", RF_DrainDir: "洩水方向（延伸）", RF_ElevPos: "高程點位置（延伸）",
       RF_DitchType: "側溝型式（延伸）", RF_DitchCover: "側溝蓋板（延伸）",
     };
@@ -1541,6 +1542,9 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         f("ID", "標線編號", "C(16)", { req: true, key: true, kind: "text" }), f("MARK_TYPE", "標線種類", "C(16)", { req: true, list: "RF_MarkingType" }),
         f("COLOR", "顏色", "C(4)", { list: "RF_MarkColor" }), f("STYLE", "線型", "C(6)", { list: "RF_LineStyle" }),
         f("WIDTH_CM", "線寬", "N(4.0)", { unit: "cm" }), f("LEN", "長度", "N(8.2)", { unit: "m", derived: true, note: "空白時由圖形計算" }), COND, VILL, COUNTY(), ...COMMON, ...BND] },
+      { code: "X_MarkingArea", zh: "標線（面）", geom: "polygon", ref: EXT, theme: "標線", ext: true, note: "槽化線等以範圍表示的標線；測外框角點（不必測斜紋）", fields: [
+        f("ID", "標線編號", "C(16)", { req: true, key: true, kind: "text" }), f("MARK_TYPE", "標線種類", "C(16)", { req: true, list: "RF_MarkingAreaType" }),
+        f("COLOR", "顏色", "C(4)", { list: "RF_MarkColor" }), COND, AREA(), VILL, COUNTY(), ...COMMON, ...BND] },
       { code: "X_Pavement", zh: "路面", geom: "polygon", ref: EXT, theme: "道路", ext: true, note: "一段路面一筆；洩水坡度可實測填寫，或由範圍內的路面高程點自動計算", fields: [
         f("ID", "路面編號", "C(16)", { req: true, key: true, kind: "text" }), f("ROAD_NAME", "道路名稱", "C(24)"),
         f("PAVE", "路面材質", "C(10)", { req: true, list: "RF_RoadPave" }), f("DISTRESS", "損壞型態", "C(6)", { list: "RF_PaveDistress" }), COND,
@@ -1954,6 +1958,8 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     { codes: ["ED", "邊線"], layer: "X_Marking", fixed: { MARK_TYPE: "路面邊線", COLOR: "白", STYLE: "實線" }, attrs: [] },
     { codes: ["STL", "停止線"], layer: "X_Marking", fixed: { MARK_TYPE: "停止線", COLOR: "白", STYLE: "實線" }, attrs: [] },
     { codes: ["YL", "黃線"], layer: "X_Marking", fixed: { MARK_TYPE: "分向限制線", COLOR: "黃" }, attrs: ["STYLE"] },
+    { codes: ["RL", "紅線"], layer: "X_Marking", fixed: { MARK_TYPE: "禁止臨時停車線", COLOR: "紅", STYLE: "實線" }, attrs: [] },
+    { codes: ["CH", "槽化線"], layer: "X_MarkingArea", fixed: { MARK_TYPE: "槽化線", COLOR: "白" }, attrs: ["COLOR"] },
     { codes: ["DT", "側溝"], layer: "X_Ditch", fixed: {}, attrs: ["DITCH_TYPE", "COVER"] },
     { codes: ["CA", "施工範圍"], layer: "ConstruArea", fixed: {}, attrs: ["NAME"] },
     { codes: ["FBD", "設施帶"], layer: "Facilityband", fixed: {}, attrs: ["SWD_WTH"] },
@@ -2527,7 +2533,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     ["X_RoadPile", "都計樁・中心樁", "#000000"], ["X_Elevation", "路面高程點", "#212121"], ["Ramp", "斜坡道", "#00897b"],
     ["FixedBox_Point", "號誌箱・路燈箱", "#455a64"], ["FixedOther_Point", "垃圾桶・墩柱等", "#8d6e63"],
     ["LA_Point|boundary", "界址點", "#ffffff"], ["LA_Point|control", "圖根點", "#ffd23f"],
-    ["Sidewalk", "人行道", "#2b7bb9"], ["X_Pavement", "路面", "#9e9e9e"], ["GreenArea", "樹穴・花圃", "#66bb6a"], ["X_Marking", "標線", "#f2b705"],
+    ["Sidewalk", "人行道", "#2b7bb9"], ["X_Pavement", "路面", "#9e9e9e"], ["GreenArea", "樹穴・花圃", "#66bb6a"], ["X_Marking", "標線（含紅線）", "#f2b705"], ["X_MarkingArea", "槽化線（面）", "#ffffff"],
     ["X_Ditch", "側溝", "#0277bd"], ["Crosswalk", "行人穿越道", "#555555"], ["Facilityband", "公共設施帶", "#b9a998"], ["Bikeway", "自行車專用道", "#5cc4ad"],
     ["ConstruArea", "道路施工範圍", "#f57c00"], ["FixedBox_Polygon", "箱體（面）", "#78909c"], ["FixedExit", "出入口", "#78909c"], ["FixedPark", "停車設施", "#78909c"],
     ["FixedOther_Polygon", "其他設施（面）", "#78909c"], ["Overpass", "人行天橋", "#7b4fb3"], ["Underpass", "人行地下道", "#7b4fb3"], ["Bridgewalk", "橋樑人行道", "#7b4fb3"],
@@ -2541,6 +2547,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
 
   // 不在表單出現的欄位（由位置或平台計算）
   const HIDE = new Set(["ID", "X", "Y", "X_PID", "X_BOUNDARY", "X_XY", "Area", "SHAPE_AR", "SW_AREA", "SW_BK_L", "SW_BK_B", "SW_BK_E", "SW_BK_P", "SW_BK_O", "SW_HOLE", "SW_TREE", "SW_RAMP", "SW_CARRAMP", "LEN", "SLOPE", "PIT_ID"]);
+  const TYPE_KEYS = ["Name", "PILE_TYPE", "MARK_TYPE"];
   const KEEP = new Set(["ROAD_NAME", "NAME", "X_ORG", "KEY_DATE", "VILL_NAME", "COUNTY_NAME", "COUNTY_NA", "PSTART", "PEND"]);
   function fieldsOf(cat) {
     if (cat.layer === "LA_Point") return [
@@ -3080,17 +3087,26 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   function wireForm(v, cat, d) {
     v.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("change", () => {
       readForm(v, cat, d);
-      // 換了種類（例如燈桿→號誌）時，點名前綴跟著換
-      if (["Name", "PILE_TYPE"].includes(el.dataset.f) && S.records.every((r) => r.uid !== d.uid)) {
+      // 換了種類（例如燈桿→號誌、車道線→紅線）時，點名前綴跟著換
+      const isType = TYPE_KEYS.includes(el.dataset.f) && S.records.every((r) => r.uid !== d.uid);
+      if (isType) {
         // 換種類時，只留共同欄位（道路名稱、管理單位、日期…），種類專屬的欄位（例：路燈燈具）清掉
         const keepVal = d.props[el.dataset.f];
         for (const k of Object.keys(d.props)) if (!KEEP.has(k) && k !== el.dataset.f) d.props[k] = null;
         d.props[el.dataset.f] = keepVal;
-        v.querySelectorAll("[data-f]").forEach((x) => { if (!KEEP.has(x.dataset.f) && x.dataset.f !== el.dataset.f) x.value = ""; });
+        // 代碼表裡這個種類的固定值一併帶入（例：紅線＝紅色、實線）
+        const e = RT.DEFAULT_CODES.find((x) => x.layer === cat.layer && x.fixed?.[el.dataset.f] === keepVal);
+        for (const [k, val] of Object.entries(e?.fixed || {})) if (k !== el.dataset.f) d.props[k] = val;
+        v.querySelectorAll("[data-f]").forEach((x) => { if (!KEEP.has(x.dataset.f) && x.dataset.f !== el.dataset.f) x.value = d.props[x.dataset.f] ?? ""; });
       }
-      if (cat.geom === "point" && ["Name", "PILE_TYPE"].includes(el.dataset.f) && S.records.every((r) => r.uid !== d.uid)) {
+      if (isType && cat.geom === "point") {
         const p = prefixFor(cat, d.props);
         if (!d.name.toUpperCase().startsWith(p.toUpperCase())) { d.name = nextPointName(p); const n = $("#recName", v); if (n) n.value = d.name; const s = $("#saveRec", v); if (s) s.textContent = `儲存這一點（${d.name}）`; }
+      }
+      if (isType && cat.geom !== "point" && !d.geom.vertices?.length) {
+        // 線、面還沒開始測點時，段名跟著換（LN1 → RL1）
+        const p = prefixFor(cat, d.props);
+        if (!d.name.toUpperCase().startsWith(p.toUpperCase())) { d.name = nextStringName(p); save(); render(); return; }
       }
       save();
     }));
