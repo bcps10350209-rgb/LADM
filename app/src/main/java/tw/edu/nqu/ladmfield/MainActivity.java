@@ -84,6 +84,8 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        // 平台伺服器若用 http（區域網路測試），允許 https 頁面連 http
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
         s.setAllowFileAccess(false);

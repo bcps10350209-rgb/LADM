@@ -1117,6 +1117,37 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     return { db, restored: n };
   }
 
+  /**
+   * 撤銷一次匯入（匯錯檔案時用）：只能撤銷最近一個事件，回到匯入前的狀態。
+   * 這次匯入新增的資料（含新版本）刪除；被它取代或結束的舊版本恢復為現況；這筆匯入紀錄一併刪除。
+   */
+  function undoImport(db0, srcId) {
+    const last = [...db0.sources].sort((a, b) => b.t - a.t)[0];
+    if (!last || last.id !== srcId || last.type !== "import") return { error: "只能撤銷最近一次匯入；之後已經有其他匯入或移除。較早的匯入請用「移除這批資料」。" };
+    const db = JSON.parse(JSON.stringify(db0));
+    const at = last.t;
+    let removed = 0, restored = 0;
+    for (const coll of ["points", "parcels", "rrrs", "features"]) {
+      const before = (db[coll] || []).length;
+      db[coll] = (db[coll] || []).filter((o) => o.src !== srcId);
+      removed += before - db[coll].length;
+      for (const o of db[coll]) if (o.end === at && (o.endSrc == null || o.endSrc === srcId)) { o.end = null; o.endSrc = null; restored++; }
+    }
+    // 這次匯入才建立的權屬單元、權利人（已沒有權利指向的）一併刪除
+    const usedB = new Set([...db.parcels.map((x) => x.baunit), ...db.rrrs.map((x) => x.baunit)]);
+    db.baunits = db.baunits.filter((b) => !(b.begin === at && !usedB.has(b.id)));
+    const usedP = new Set(db.rrrs.map((x) => x.pid));
+    db.parties = db.parties.filter((x) => !(x.begin === at && !usedP.has(x.pid)));
+    // 測量來源：已沒有任何點位引用的刪除
+    const usedS = new Set(db.points.map((x) => x.sid).filter(Boolean));
+    const ssBefore = db.spatialSources.length;
+    // 這次匯入用到的、或平台自動產生（RTK／FIELD 開頭）的測量來源，沒有點位再引用時刪除
+    const mine = new Set(db0.points.filter((p) => p.src === srcId && p.sid).map((p) => p.sid));
+    db.spatialSources = db.spatialSources.filter((x) => usedS.has(x.sid) || !(mine.has(x.sid) || /^(RTK|FIELD)\d{8}$/.test(x.sid)));
+    db.sources = db.sources.filter((x) => x.id !== srcId);
+    return { db, at, removed, restored, sources: ssBefore - db.spatialSources.length };
+  }
+
   // ------------------------------------------------------------------
   //  查詢
   // ------------------------------------------------------------------
@@ -1349,7 +1380,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
 
   root.LADM = { tm2inv, SHEETS, EXAMPLES, CODELISTS, RRR_TYPES, TOWNSHIPS, zh, parse, check, apply, plan, snapshot, quality, history,
-    planRemoval, remove, undoRemoval, register, MODULES, CUSTOM_SHEET, CUSTOM_LISTS, setCustom, listOf, customError, codeUsage, addCustomCode, removeCustomCode,
+    planRemoval, remove, undoRemoval, undoImport, register, MODULES, CUSTOM_SHEET, CUSTOM_LISTS, setCustom, listOf, customError, codeUsage, addCustomCode, removeCustomCode,
     exportWorkbook, exportRows, exportIdentify, toGeoJSON, identify, contains, tm2fwd, emptyDb, migrate, FORMAT, ringArea, overlaps, selfIntersects, normParcelNo, validAt };
 })(typeof window !== "undefined" ? window : globalThis);
 
@@ -3239,6 +3270,108 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   }
 
   // ---------- 匯出 ----------
+  // ------------------------------------------------------------------
+  //  平台伺服器：登入後在「匯出」頁直接上傳，檔案進平台的收件匣等內業匯入
+  // ------------------------------------------------------------------
+  const srvCfg = () => (S.settings.server ||= { url: /^https?:$/.test(location.protocol) && !/^app\.ladm\.local$/.test(location.hostname) ? location.origin : "", token: null, name: null, account: null });
+  const normUrl = (u) => { u = String(u || "").trim().replace(/\/+$/, ""); if (u && !/^https?:\/\//i.test(u)) u = "https://" + u; return u; };
+  const netHelp = "連不到伺服器：請確認筆電的伺服器正在執行，而且手簿和筆電都開著 Tailscale（同一個帳號）。";
+  async function srvLogin(url, account, password) {
+    let r;
+    try { r = await fetch(`${url}/api/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account, password, client: "app" }) }); }
+    catch (_) { throw new Error(netHelp); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `伺服器回應 ${r.status}`);
+    Object.assign(srvCfg(), { url, token: j.token, name: j.user.name, account: j.user.account, role: j.user.role });
+    save();
+    return j.user;
+  }
+  function srvLogout() { Object.assign(srvCfg(), { token: null, name: null }); save(); }
+  async function srvGet(path) {
+    const c = srvCfg();
+    const r = await fetch(`${c.url}${path}`, { headers: { Authorization: `Bearer ${c.token}` } });
+    if (r.status === 401) { srvLogout(); throw new Error("登入已過期，請到「設定」重新登入伺服器"); }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `伺服器回應 ${r.status}`);
+    return j;
+  }
+  /** 上傳（用 XHR 才看得到進度） */
+  function srvUpload(bytes, name, summary, onProgress) {
+    const c = srvCfg();
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", `${c.url}/api/inbox`);
+      x.setRequestHeader("Authorization", `Bearer ${c.token}`);
+      x.setRequestHeader("Content-Type", "application/octet-stream");
+      x.setRequestHeader("X-File-Name", encodeURIComponent(name));
+      x.setRequestHeader("X-Summary", encodeURIComponent(JSON.stringify(summary)));
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+      x.onload = () => {
+        let j = {}; try { j = JSON.parse(x.responseText); } catch (_) { /* 非 JSON */ }
+        if (x.status === 401) { srvLogout(); reject(new Error("登入已過期，請到「設定」重新登入伺服器")); }
+        else if (x.status >= 200 && x.status < 300) resolve(j); else reject(new Error(j.error || `伺服器回應 ${x.status}`));
+      };
+      x.onerror = () => reject(new Error(netHelp));
+      x.timeout = 15 * 60 * 1000; x.ontimeout = () => reject(new Error("上傳逾時，請在網路較好的地方再試"));
+      x.send(bytes);
+    });
+  }
+  function srvCard(n) {
+    const c = srvCfg();
+    if (!c.url) return `<div class="card"><h2>上傳到平台伺服器</h2><p class="hint">有平台伺服器時，可以在「設定 → 平台伺服器」登入，之後在這裡直接上傳，不用再複製檔案。</p></div>`;
+    if (!c.token) return `<div class="card"><h2>上傳到平台伺服器</h2><p class="hint">還沒登入 ${esc(c.url)}。請到「設定 → 平台伺服器」登入。</p></div>`;
+    return `<div class="card"><h2>上傳到平台伺服器</h2>
+      <p class="hint">${esc(c.name)}・${esc(c.url.replace(/^https?:\/\//, ""))}${S.uploadedAt ? `<br>上次上傳：${new Date(S.uploadedAt).toLocaleString("zh-TW")}` : ""}</p>
+      <div class="actions"><button type="button" class="btn ok" id="srvUp" ${n ? "" : "disabled"}>上傳 ${n} 筆${photoCount() ? `＋照片 ${photoCount()} 張` : ""}</button></div>
+      <p class="hint">上傳後會進入平台的「收件匣」，由內業確認後匯入。資料仍會留在手簿上，確定匯入後再清除。</p>
+      <details class="more" id="myUps"><summary>我的上傳紀錄</summary><div id="myUpsBox"><p class="hint">讀取中…</p></div></details></div>`;
+  }
+  function wireSrvCard(v) {
+    $("#srvUp", v)?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget;
+      if (!S.settings.surveyor && !(await askSurveyor())) return;
+      const t0 = b.textContent; b.disabled = true; b.textContent = "打包中…";
+      try {
+        const pk = await exportPackage();
+        const bytes = pk.bytes || new TextEncoder().encode(pk.text);
+        await srvUpload(bytes, pk.name, { records: S.records.length, photos: photoCount(), surveyor: S.settings.surveyor || "" }, (f) => { b.textContent = `上傳中… ${Math.round(f * 100)}%`; });
+        S.uploadedAt = Date.now(); save(); renderExport(v);
+        toast("已上傳，等待內業在平台匯入");
+      } catch (e) { toast(e.message); b.disabled = false; b.textContent = t0; if (!srvCfg().token) renderExport(v); }
+    });
+    $("#myUps", v)?.addEventListener("toggle", async (e) => {
+      if (!e.target.open) return;
+      const box = $("#myUpsBox", v);
+      try {
+        const list = await srvGet("/api/inbox");
+        box.innerHTML = list.length ? `<ul class="verts">${list.slice(0, 15).map((x) => `<li><span>${esc(x.name)}<br><small class="hint">${new Date(x.at).toLocaleString("zh-TW")}</small></span><span>${x.done ? `<span class="tag t-gps">已匯入</span>` : `<span class="tag t-later">等待匯入</span>`}</span></li>`).join("")}</ul>` : `<p class="hint">還沒有上傳紀錄。</p>`;
+      } catch (err) { box.innerHTML = `<p class="errbox">${esc(err.message)}</p>`; }
+    });
+  }
+  function renderSrvSettings(box) {
+    if (!box) return;
+    const c = srvCfg();
+    box.innerHTML = c.token ? `<p class="hint">已登入：<b>${esc(c.name)}</b>（${esc(c.account)}）<br>${esc(c.url)}</p>
+        <div class="actions two"><button type="button" class="btn ghost" id="srvTest">測試連線</button><button type="button" class="btn ghost" id="srvOut">登出</button></div>`
+      : `<p class="hint">填筆電伺服器的網址（Tailscale 的 https://….ts.net），用平台管理者給你的帳號登入。</p>
+        <label class="field"><span>伺服器網址</span><input id="srvUrl" value="${esc(c.url)}" placeholder="https://筆電名稱.xxxx.ts.net" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"></label>
+        <div class="row2"><label class="field"><span>帳號</span><input id="srvAcc" value="${esc(c.account || "")}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="username"></label>
+          <label class="field"><span>密碼</span><input id="srvPw" type="password" autocomplete="current-password"></label></div>
+        <div class="actions"><button type="button" class="btn" id="srvIn">登入伺服器</button></div>`;
+    $("#srvIn", box)?.addEventListener("click", async (ev) => {
+      const b = ev.currentTarget, url = normUrl($("#srvUrl", box).value);
+      if (!url) { toast("請填伺服器網址"); return; }
+      b.disabled = true; b.textContent = "登入中…";
+      try { const u = await srvLogin(url, $("#srvAcc", box).value.trim(), $("#srvPw", box).value); toast(`已登入：${u.name}`); if (!S.settings.surveyor) { S.settings.surveyor = u.name; save(); const sv = $("#sSurveyor"); if (sv) sv.value = u.name; } renderSrvSettings(box); }
+      catch (e) { toast(e.message); b.disabled = false; b.textContent = "登入伺服器"; }
+    });
+    $("#srvOut", box)?.addEventListener("click", () => { srvLogout(); renderSrvSettings(box); toast("已登出伺服器"); });
+    $("#srvTest", box)?.addEventListener("click", async () => {
+      try { const st = await srvGet("/api/status"); toast(st.user ? `連線正常（${st.user.name}，平台第 ${st.rev} 版）` : "連得到伺服器，但登入已過期"); }
+      catch (e) { toast(e.message); renderSrvSettings(box); }
+    });
+  }
+
   /** 匯出前測量人員還沒填：當場補填（或確定不填） */
   function askSurveyor() {
     return new Promise((done) => {
@@ -3331,6 +3464,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   function renderExport(v) {
     const n = S.records.length;
     v.innerHTML = `
+      ${srvCard(n)}
       <div class="card"><h2>匯出到平台</h2>
         <p class="hint">共 ${n} 筆${photoCount() ? `、照片 ${photoCount()} 張` : ""}${S.exportedAt ? `，上次匯出：${new Date(S.exportedAt).toLocaleString("zh-TW")}` : ""}。檔案會存到手簿的「下載${window.AndroidFiles ? "／LADM外業調查" : ""}」資料夾；在平台「資料 → RTK 測量檔自動分類」選這個檔案，就會依類別匯入${photoCount() ? "，照片會跟著各點位" : ""}。</p>
         <div class="actions"><button type="button" class="btn" id="expJson" ${n ? "" : "disabled"}>匯出給平台（${photoCount() ? ".zip，含照片" : ".json"}）</button>
@@ -3345,6 +3479,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         <p class="hint">確認已匯出並複製到電腦後，再清除這台手簿上的資料。</p>
         <div class="actions"><button type="button" class="btn danger" id="clearAll" ${n ? "" : "disabled"}>清除全部 ${n} 筆</button></div>
       </div>`;
+    wireSrvCard(v);
     $("#expJson", v).onclick = async (ev) => {
       const b = ev.currentTarget;
       if (!S.settings.surveyor && !(await askSurveyor())) return; b.disabled = true; const t0 = b.textContent; b.textContent = "打包中…";
@@ -3415,6 +3550,8 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       <div class="actions two"><button type="button" class="btn ghost" id="nTable">取得掛載點清單</button><button type="button" class="btn ghost" id="nShow">顯示密碼</button></div>
       <div id="nTableBox"></div>
       <p class="hint">伺服器位址、埠號、帳號密碼請依國土測繪中心 e-GNSS 帳號通知填寫。按「儲存設定」後，連接收機時就會自動開始；已連著接收機時會立刻重新連 e-GNSS。</p>`; })() : ""}
+      <h3>平台伺服器（上傳）</h3>
+      <div id="srvSet"></div>
       <h3>照片</h3>
       <label class="field" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sCap" style="width:auto;min-height:0" ${st.photoCaption ? "checked" : ""}> <span>照片底部加註點名、拍攝時間與坐標</span></label>
       <label class="field"><span>照片大小</span><select id="sPx">${[[1280, "1280 像素（約 0.2 MB）"], [1600, "1600 像素（約 0.35 MB，建議）"], [2400, "2400 像素（約 0.8 MB）"]].map(([px, t]) => `<option value="${px}" ${+st.photoPx === px ? "selected" : ""}>${t}</option>`).join("")}</select></label>
@@ -3426,6 +3563,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         <p class="hint">坐標由經緯度換算成 TWD97 TM2 119 分帶。使用內政部 e-GNSS 時，輸出即為 TWD97 參考框架。高程是定位來源給的值，多半是橢球高；需要正高請用「手動輸入」或在平台以 RTK 點檔為準。</p>
         <p class="hint"><b>手動輸入</b>：抄 RTK 軟體畫面上的 E、N、H。<b>稍後合併</b>：只填屬性，在 RTK 軟體用同一個點名測，回辦公室在平台同時選 RTK 點檔即可。</p>
         <p class="hint">版本 ${VERSION}・坐標系統 EPSG:3825・欄位依《人行道普查及資料建置規範》v2.0.0.2 與平台延伸定義</p></div>`;
+    renderSrvSettings($("#srvSet", v));
     $("#saveSet", v).onclick = () => {
       const src = $("#sSrc", v).value;
       if (src !== st.gpsSource && G.active) stopPos();
