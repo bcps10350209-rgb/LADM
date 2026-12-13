@@ -416,6 +416,39 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   const near = (a, b, tol = 1e-6) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) < tol);
   const validAt = (o, t) => o.begin <= t && (o.end == null || o.end > t);
   const isCur = (o) => o.end == null;
+  /**
+   * 時間軸依據：survey＝各點的測量日期（預設）；import＝資料匯入（登錄）的時間。
+   * 版本本身仍以 begin/end 記錄登錄時間（LADM VersionedObject），測量日期另由各點的測量來源或普查日期取得。
+   */
+  let TIME_MODE = "survey";
+  const setTimeMode = (m) => { TIME_MODE = m === "import" ? "import" : "survey"; };
+  const timeMode = () => TIME_MODE;
+  /** "2026-12-01" → 當天 0 時（本地時間）的毫秒；無法解析回傳 null */
+  const dayStart = (s) => { const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(String(s ?? "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; };
+  /**
+   * 挑出 t 時應顯示的版本。
+   * - 依匯入時間：begin ≤ t < end；t＝Infinity 時為目前版本（end 為空）。
+   * - 依測量日期：同一物件取「測量日期 ≤ t」中最新的一次（同一天以較晚匯入的為準，代表更正）；
+   *   物件被移除後（最後一版也已結束）不再出現。沒有測量日期的版本以匯入時間代替。
+   */
+  function pickAt(list, t, keyOf, svtOf) {
+    // 依測量日期時，「現在」也取每個物件最新一次的測量（較舊的測量晚匯入，不會蓋掉較新的測量）
+    if (TIME_MODE !== "survey") return list.filter((o) => (t === Infinity ? isCur(o) : validAt(o, t)));
+    const groups = new Map();
+    for (const o of list) { const k = keyOf(o); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
+    const out = [];
+    for (const vs of groups.values()) {
+      const latest = vs.reduce((a, b) => (b.begin > a.begin ? b : a));
+      if (latest.end != null && t >= latest.end) continue;            // 已移除
+      let best = null, bs = -Infinity;
+      for (const v of vs) {
+        const s = svtOf(v) ?? v.begin;
+        if (s <= t && (s > bs || (s === bs && v.begin > best.begin))) { best = v; bs = s; }
+      }
+      if (best) out.push(best);
+    }
+    return out;
+  }
   const same = (a, b, keys) => keys.every((k) => (typeof a[k] === "number" || typeof b[k] === "number") ? near(a[k] ?? null, b[k] ?? null) : (a[k] ?? null) === (b[k] ?? null));
 
   // ------------------------------------------------------------------
@@ -1151,10 +1184,12 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   // ------------------------------------------------------------------
   //  查詢
   // ------------------------------------------------------------------
+  /** 測量點的測量日期：所屬測量來源（LA_SpatialSource）的 acceptance */
+  const pointSurveyTime = (db) => { const ss = new Map(db.spatialSources.map((s) => [s.sid, s])); return (p) => dayStart(ss.get(p.sid)?.acceptance); };
   function snapshot(db, t = Infinity) {
     const at = (o) => (t === Infinity ? isCur(o) : validAt(o, t));
     const parcels = db.parcels.filter(at);
-    const points = db.points.filter(at);
+    const points = pickAt(db.points, t, (p) => p.pid, pointSurveyTime(db));
     const parties = new Map(db.parties.map((p) => [p.pid, p]));
     const admin = new Map(db.adminSources.map((s) => [s.id, s]));
     const rrrsByBaunit = new Map();
@@ -1367,7 +1402,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   //  擴充模組（道路設施等）：模組帶自己的工作表、代碼表與匯入規則
   // ------------------------------------------------------------------
   const MODULES = [];
-  const HELPERS = { readSheet, col, cl, num, text, code, bool, blank, dateStr, newId, validAt, isCur, ringArea, selfIntersects,
+  const HELPERS = { readSheet, col, cl, num, text, code, bool, blank, dateStr, newId, validAt, isCur, pickAt, dayStart, timeMode, ringArea, selfIntersects,
     strictlyInside, segDist, segCross, overlaps, contains, listOf, zh, normHeader };
   function register(factory) {
     const m = factory(root.LADM, HELPERS);
@@ -1381,7 +1416,8 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
 
   root.LADM = { tm2inv, SHEETS, EXAMPLES, CODELISTS, RRR_TYPES, TOWNSHIPS, zh, parse, check, apply, plan, snapshot, quality, history,
     planRemoval, remove, undoRemoval, undoImport, register, MODULES, CUSTOM_SHEET, CUSTOM_LISTS, setCustom, listOf, customError, codeUsage, addCustomCode, removeCustomCode,
-    exportWorkbook, exportRows, exportIdentify, toGeoJSON, identify, contains, tm2fwd, emptyDb, migrate, FORMAT, ringArea, overlaps, selfIntersects, normParcelNo, validAt };
+    exportWorkbook, exportRows, exportIdentify, toGeoJSON, identify, contains, tm2fwd, emptyDb, migrate, FORMAT, ringArea, overlaps, selfIntersects, normParcelNo, validAt,
+    pickAt, dayStart, setTimeMode, timeMode, pointSurveyTime };
 })(typeof window !== "undefined" ? window : globalThis);
 
 
@@ -1773,11 +1809,13 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     // ------------------------------------------------------------------
     //  查詢（某時間點的設施，坐標以當時的測量點解算）
     // ------------------------------------------------------------------
+    /** 道路設施的測量日期＝普查日期（KEY_DATE） */
+    const featureSurveyTime = (x) => H.dayStart(x.props?.KEY_DATE);
+    const featuresAt = (list, t) => H.pickAt(list, t, (x) => `${x.layer}|${x.fid}`, featureSurveyTime);
     function snapshot(db, t = Infinity, ladmSnap) {
       const pts = new Map((ladmSnap?.points || []).map((p) => [p.pid, p]));
       const out = [];
-      for (const x of db.features || []) {
-        if (!(t === Infinity ? H.isCur(x) : H.validAt(x, t))) continue;
+      for (const x of featuresAt(db.features || [], t)) {
         const l = LAYER[x.layer]; if (!l) continue;
         const g = x.geom; let coords = null, z = null, missing = [];
         if (g.kind === "point") {
@@ -1880,7 +1918,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     const hint = (x) => `（${x.zh}｜${x.type}${x.unit ? `｜${x.unit}` : ""}${x.req ? "｜規範必要" : ""}${x.ext ? "｜平台延伸" : ""}${x.list ? `｜代碼表 ${x.list}` : ""}${x.note ? `｜${x.note}` : ""}）`;
     /** 可再匯入的 Excel：儲存值＋圖形來源 */
     function rowsFor(db, l, t = Infinity, keep = null) {
-      return (db.features || []).filter((x) => x.layer === l.code && (t === Infinity ? H.isCur(x) : H.validAt(x, t)) && (!keep || keep.has(x.id)))
+      return featuresAt((db.features || []).filter((x) => x.layer === l.code), t).filter((x) => !keep || keep.has(x.id))
         .sort((a, b) => String(a.fid).localeCompare(String(b.fid), "zh-Hant", { numeric: true }))
         .map((x) => l.fields.map((c) => {
           if (c.code === "X") return x.geom.xy?.[0] ?? null;
@@ -2098,13 +2136,29 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     code: /^(代碼|測量代碼|描述|說明|類別|屬性|地物|特徵|備註|code|feature ?code|desc|description|remark|note|attribute|layer)/i,
     acc: /(hrms|h\.rms|hprec|h_prec|hsdv|sd ?h|水平精度|平面精度|h精度)/i,
     status: /^(status|solution|sol|fix|解|解算|解類型|狀態|quality|品質)/i,
-    date: /^(date|日期|time|時間|datetime|測量時間)/i,
+    date: /^(date|日期|datetime|測量時間|測量日期|觀測時間|观测时间|採集時間|采集时间|記錄時間|记录时间|解算時間|解算时间|時間|时间|time|epoch|utc)/i,
   };
   /**
    * 回傳 { header, start, map:{id,n,e,h,code,acc,status,date}, crs:"tm119"|"wgs84", cols }
    * 坐標欄用數值範圍判斷：E 約 10–40 萬、N 約 240–290 萬（TWD97 TM2）；緯度 20–27、經度 117–123（WGS84）。
    */
   function detect(rows) {
+    const det = detectCols(rows);
+    // 沒有日期欄標題時，用內容找：八成以上的列都是日期的那一欄
+    if (det.map.date == null) {
+      const body = rows.slice(det.start, det.start + 200);
+      // 沒有標題時，日期欄常被當成「代碼」欄：代碼欄的內容幾乎都是日期，就改當日期欄
+      const used = new Set(Object.entries(det.map).filter(([k, v]) => v != null && k !== "code").map(([, v]) => v));
+      const width = Math.max(0, ...body.map((r) => r.length));
+      for (let c = 0; c < width; c++) {
+        if (used.has(c)) continue;
+        const hit = body.filter((r) => toDate(r[c]) && !/^\s*-?\d+(\.\d+)?\s*$/.test(String(r[c]).replace(/^((?:19|20)\d{6})$/, "x"))).length;
+        if (hit >= Math.max(1, body.length * 0.8)) { det.map.date = c; det.dateGuessed = true; if (det.map.code === c) det.map.code = null; break; }
+      }
+    }
+    return det;
+  }
+  function detectCols(rows) {
     const width = Math.max(...rows.slice(0, 50).map((r) => r.length));
     const first = rows[0] || [];
     const body0 = rows.slice(1, 40);
@@ -2240,7 +2294,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       const e = pc.entry, L = layerOf(e.layer);
       row.target = `${L.zh}${e.fixed && Object.values(e.fixed)[0] ? "｜" + LADM.zh(fieldOf(e.layer, Object.keys(e.fixed)[0])?.list, Object.values(e.fixed)[0]) : ""}`;
       if (e.layer === "LA_Point") {
-        const rec = { pid: prefix + id, x, y, h, acc, ...e.fixed };
+        const rec = { pid: prefix + id, x, y, h, acc, ...e.fixed, _date: date || opts.date || null };
         applyAttrs(e, pc.attrs, rec);
         if (isFloat) rec.note = [rec.note, `非固定解（${status}）`].filter(Boolean).join("；");
         res.points.push(rec);
@@ -2279,15 +2333,46 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       const need = L.geom === "polygon" ? 3 : 2;
       if (pts.length < need) res.issues.push({ line: s.lines[0], msg: `${s.id}（${L.zh}）只有 ${pts.length} 點，${L.geom === "polygon" ? "面至少要 3 點" : "線至少要 2 點"}。` });
     }
-    if (res.points.length) res.sid = opts.sid || `RTK${(opts.date || today()).replace(/-/g, "")}`;
+    if (res.points.length) { res.sidBase = "RTK"; res.sid = opts.sid || `RTK${(opts.date || today()).replace(/-/g, "")}`; }
     res.unknown = [...res.unknown.values()];
     return res;
   }
   const pad = (n) => String(n).padStart(2, "0");
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const dayOf = (t) => { const d = new Date(typeof t === "string" ? Date.parse(t) : t); return t != null && !isNaN(d) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : null; };
+  /** 各種日期寫法 → "YYYY-MM-DD"：2026-12-01、2026/12/1、20261201、民國 115/12/01；只有時間（10:23:45）回傳 null */
   function toDate(v) {
-    const m = String(v ?? "").match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
-    return m ? `${m[1]}-${pad(m[2])}-${pad(m[3])}` : null;
+    const s = String(v ?? "").trim();
+    let m = s.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+    if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    m = s.match(/^((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)/);
+    if (m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/^(?:民國)?\s*(\d{2,3})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+    if (m && +m[1] < 200 && +m[2] >= 1 && +m[2] <= 12) return `${+m[1] + 1911}-${pad(m[2])}-${pad(m[3])}`;
+    return null;
+  }
+  /** 從檔名找測量日期（例：PL_20261201.csv、2026-12-01 外業.txt） */
+  function dateFromName(name) {
+    const m = String(name || "").match(/((?:19|20)\d{2})[-_.]?(\d{2})[-_.]?(\d{2})(?!\d)/);
+    return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? `${m[1]}-${m[2]}-${m[3]}` : null;
+  }
+  /**
+   * 外業紀錄的測量日期（自動判別，不用手填）：
+   * 坐標取自 RTK 點檔且該點有日期 → 那個日期；否則 GPS 取得坐標的時間（點）或最早一個頂點的時間（線、面）；
+   * 都沒有才用紀錄存檔時間。現場表單上手填的普查日期一律不採用。
+   */
+  function recordDate(r, coords) {
+    const rtkDate = (name) => coords?.get(String(name).toUpperCase())?.date || null;
+    const g = r.geom || {};
+    if (g.kind === "point") {
+      if (g.e == null || g.src === "later") { const d = rtkDate(r.name); if (d) return d; }
+      return dayOf(g.time) || dayOf(r.time);
+    }
+    const vs = g.vertices || [];
+    const rd = vs.map((v) => (v.e == null || v.src === "later" ? rtkDate(v.name) : null)).filter(Boolean).sort()[0];
+    if (rd) return rd;
+    const ts = vs.map((v) => v.time).filter((t) => t != null).map((t) => (typeof t === "string" ? Date.parse(t) : t)).filter((t) => !isNaN(t));
+    return ts.length ? dayOf(Math.min(...ts)) : dayOf(r.time);
   }
 
   /** 分類結果的摘要：每個圖層幾筆 */
@@ -2309,11 +2394,17 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     const sheet = (name, aoa) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), name);
     const S = Object.fromEntries(LADM.SHEETS.map((s) => [s.name, s]));
     if (res.points.length) {
-      const ss = S.LA_SpatialSource.cols;
-      const src = { sid: res.sid, type: "gnssSurvey", acceptance: opts.date || today(), surveyor: opts.surveyor || null, procedure: `RTK${opts.file ? "：" + opts.file : ""}`, avail: null };
-      sheet("LA_SpatialSource", [ss.map((c) => c.header), ss.map((c) => src[c.key] ?? null)]);
+      // 依各點的測量日期分成不同的測量來源（同一天一筆），時間軸才能依每點的測量日期顯示
+      const ss = S.LA_SpatialSource.cols, base = res.sidBase || "RTK";
+      const sidOf = (p) => (opts.sid ? opts.sid : `${base}${String(p._date || opts.date || today()).replace(/-/g, "")}`);
+      const srcs = new Map();
+      for (const p of res.points) {
+        const sid = sidOf(p);
+        if (!srcs.has(sid)) srcs.set(sid, { sid, type: "gnssSurvey", acceptance: p._date || opts.date || today(), surveyor: opts.surveyor || null, procedure: `${base === "FIELD" ? "外業調查" : "RTK"}${opts.file ? "：" + opts.file : ""}`, avail: null });
+      }
+      sheet("LA_SpatialSource", [ss.map((c) => c.header), ...[...srcs.values()].map((src) => ss.map((c) => src[c.key] ?? null))]);
       const pc = S.LA_Point.cols;
-      sheet("LA_Point", [pc.map((c) => c.header), ...res.points.map((p) => pc.map((c) => (c.key === "sid" ? res.sid : p[c.key] ?? null)))]);
+      sheet("LA_Point", [pc.map((c) => c.header), ...res.points.map((p) => pc.map((c) => (c.key === "sid" ? sidOf(p) : p[c.key] ?? null)))]);
     }
     for (const l of ROAD.LAYERS) {
       const recs = res.features[l.code];
@@ -2348,13 +2439,14 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       if (det.crs === "wgs84") { const lat = deg(r[M.n]), lon = deg(r[M.e]); if (lat == null || lon == null) continue; [x, y] = LADM.tm2fwd(lon, lat); }
       else { y = NUM(r[M.n]); x = NUM(r[M.e]); }
       if (x == null || y == null) continue;
-      m.set(id.toUpperCase(), { x: +x.toFixed(3), y: +y.toFixed(3), h: M.h != null ? NUM(r[M.h]) : null, acc: M.acc != null ? NUM(r[M.acc]) : null });
+      m.set(id.toUpperCase(), { x: +x.toFixed(3), y: +y.toFixed(3), h: M.h != null ? NUM(r[M.h]) : null, acc: M.acc != null ? NUM(r[M.acc]) : null,
+        date: (M.date != null ? toDate(r[M.date]) : null) || det.fileDate || null });
     }
     return m;
   }
   /** opts：{ coords: Map, prefix, date, sid }；回傳與 classify 相同形狀，可交給 toWorkbook */
   function fromField(j, opts = {}) {
-    const res = { points: [], features: {}, rows: [], unknown: [], floats: 0, skipped: 0, issues: [], sid: null, missing: [], filled: 0 };
+    const res = { points: [], features: {}, rows: [], unknown: [], floats: 0, skipped: 0, issues: [], sid: null, missing: [], filled: 0, dates: new Set() };
     const prefix = opts.prefix || "";
     const look = (name, g) => {
       if (g && g.e != null && g.n != null) return { x: g.e, y: g.n, h: g.h ?? null, acc: g.acc ?? null, src: g.src };
@@ -2366,17 +2458,20 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
       const L = layerOf(r.layer);
       if (!L) { res.issues.push({ line: null, msg: `${r.name}：沒有「${r.layer}」這個圖層，略過。` }); continue; }
       const props = { ...(r.props || {}) };
+      // 測量日期：自動判別（RTK 點檔日期 → GPS 取點時間 → 存檔時間），手填的普查日期不採用
+      const rDate = recordDate(r, opts.coords) || opts.date || null;
+      if (rDate) res.dates.add(rDate);
       const label = r.layer === "LA_Point" ? `測量點｜${LADM.zh("LA_PointType", props.ptype)}` : L.zh + (props.Name ? `｜${props.Name}` : "");
       if (r.geom.kind === "point") {
         const c = look(r.name, r.geom);
         res.rows.push({ line: null, id: r.name, x: c?.x ?? null, y: c?.y ?? null, h: c?.h ?? null, rawCode: Object.values(props).join(" "), status: c?.src || "", target: c ? label : null });
         if (!c) { res.missing.push(r.name); continue; }
-        if (r.layer === "LA_Point") { res.points.push({ pid: prefix + r.name, x: c.x, y: c.y, h: c.h, acc: c.acc, ptype: props.ptype, mon: props.mon ?? null, note: props.note ?? null }); continue; }
+        if (r.layer === "LA_Point") { res.points.push({ pid: prefix + r.name, x: c.x, y: c.y, h: c.h, acc: c.acc, ptype: props.ptype, mon: props.mon ?? null, note: props.note ?? null, _date: rDate }); continue; }
         const rec = { ...props, ID: prefix + r.name, X: c.x, Y: c.y };
         if (r.geom.fix != null && r.geom.fix !== 4 && fieldOf(r.layer, "X_MEMO")) rec.X_MEMO = [rec.X_MEMO, `RTK 非固定解（GGA 品質 ${r.geom.fix}）`].filter(Boolean).join("；");
         if (c.h != null) { if (fieldOf(r.layer, "Z") && rec.Z == null) rec.Z = c.h; else if (fieldOf(r.layer, "X_Z") && rec.X_Z == null) rec.X_Z = c.h; }
         if (c.acc != null && fieldOf(r.layer, "ACC") && rec.ACC == null) rec.ACC = c.acc;
-        if (opts.date && fieldOf(r.layer, "KEY_DATE") && rec.KEY_DATE == null) rec.KEY_DATE = opts.date;
+        if (fieldOf(r.layer, "KEY_DATE")) rec.KEY_DATE = rDate;
         (res.features[r.layer] ||= []).push(rec);
       } else {
         const vs = r.geom.vertices.map((v) => ({ v, c: look(v.name, v) }));
@@ -2386,15 +2481,16 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         let pts = vs.map((x) => [x.c.x, x.c.y]);
         if (L.geom === "polygon" && pts.length > 2 && Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]) < 0.01) pts = pts.slice(0, -1);
         const rec = { ...props, ID: prefix + r.name, X_XY: pts.map(([a, b]) => `${a},${b}`).join("; ") };
-        if (opts.date && fieldOf(r.layer, "KEY_DATE") && rec.KEY_DATE == null) rec.KEY_DATE = opts.date;
+        if (fieldOf(r.layer, "KEY_DATE")) rec.KEY_DATE = rDate;
         (res.features[r.layer] ||= []).push(rec);
       }
     }
-    if (res.points.length) res.sid = opts.sid || `FIELD${(opts.date || today()).replace(/-/g, "")}`;
+    if (res.points.length) { res.sidBase = "FIELD"; res.sid = opts.sid || `FIELD${(opts.date || today()).replace(/-/g, "")}`; }
+    res.dates = [...res.dates].sort();
     return res;
   }
 
-  root.RTK = { fromField, coordsFrom, DEFAULT_CODES, targets, validateCodes, decode, readText, detect, classify, summary, toWorkbook, existingIds, layerOf, fieldOf };
+  root.RTK = { fromField, coordsFrom, recordDate, toDate, dateFromName, DEFAULT_CODES, targets, validateCodes, decode, readText, detect, classify, summary, toWorkbook, existingIds, layerOf, fieldOf };
 })(typeof window !== "undefined" ? window : globalThis);
 
 </script>
@@ -2577,9 +2673,10 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
   const catOf = (rec) => CAT[rec.layer === "LA_Point" ? `LA_Point|${rec.props.ptype}` : rec.layer];
 
   // 不在表單出現的欄位（由位置或平台計算）
-  const HIDE = new Set(["ID", "X", "Y", "X_PID", "X_BOUNDARY", "X_XY", "Area", "SHAPE_AR", "SW_AREA", "SW_BK_L", "SW_BK_B", "SW_BK_E", "SW_BK_P", "SW_BK_O", "SW_HOLE", "SW_TREE", "SW_RAMP", "SW_CARRAMP", "LEN", "SLOPE", "PIT_ID"]);
+  // 普查日期（KEY_DATE）不給手填：存檔時自動取實際測量的日期
+  const HIDE = new Set(["KEY_DATE", "ID", "X", "Y", "X_PID", "X_BOUNDARY", "X_XY", "Area", "SHAPE_AR", "SW_AREA", "SW_BK_L", "SW_BK_B", "SW_BK_E", "SW_BK_P", "SW_BK_O", "SW_HOLE", "SW_TREE", "SW_RAMP", "SW_CARRAMP", "LEN", "SLOPE", "PIT_ID"]);
   const TYPE_KEYS = ["Name", "PILE_TYPE", "MARK_TYPE"];
-  const KEEP = new Set(["ROAD_NAME", "NAME", "X_ORG", "KEY_DATE", "VILL_NAME", "COUNTY_NAME", "COUNTY_NA", "PSTART", "PEND"]);
+  const KEEP = new Set(["ROAD_NAME", "NAME", "X_ORG", "VILL_NAME", "COUNTY_NAME", "COUNTY_NA", "PSTART", "PEND"]);
   function fieldsOf(cat) {
     if (cat.layer === "LA_Point") return [
       { code: "mon", zh: "界標", kind: "code", list: "LA_MonumentationType" }, { code: "note", zh: "備註", kind: "text" }];
@@ -2604,7 +2701,6 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     const entry = RT.DEFAULT_CODES.find((d) => d.layer === cat.layer && (cat.layer !== "LA_Point" || d.fixed.ptype === cat.ptype));
     Object.assign(p, entry?.fixed || {});
     for (const f of fieldsOf(cat)) if (f.def != null && p[f.code] == null) p[f.code] = f.def;
-    if (fieldsOf(cat).some((f) => f.code === "KEY_DATE")) p.KEY_DATE = today();
     return p;
   }
 
@@ -3161,7 +3257,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     try { d.geom = geomFromMode(v, d); } catch (e) { toast(e.message); return; }
     fillZ(cat, d);
     if (cat.layer === "X_Elevation" && d.props.Z == null && d.geom.src !== "later") { toast("這個定位沒有高程，請在「高程 Z」欄輸入"); render(); return; }
-    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: clean(d.props), geom: d.geom, time: Date.now(), photos: photosOf(d) };
+    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: surveyed(cat, clean(d.props), d.geom.src === "later" ? null : d.geom.time), geom: d.geom, time: Date.now(), photos: photosOf(d) };
     S.records.push(rec);
     const keep = Object.fromEntries(Object.entries(d.props).filter(([k, val]) => val != null && (KEEP.has(k) || fieldsOf(cat).find((f) => f.code === k)?.kind === "code")));
     newDraft(cat, keep);
@@ -3172,13 +3268,21 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     readForm(v, cat, d);
     const need = cat.geom === "polygon" ? 3 : 2;
     if (d.geom.vertices.length < need) { toast(`${cat.geom === "polygon" ? "面" : "線"}至少要 ${need} 點`); return; }
-    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: clean(d.props), geom: { kind: cat.geom, vertices: d.geom.vertices }, time: Date.now(), photos: photosOf(d) };
+    const ts = d.geom.vertices.filter((x) => x.src !== "later").map((x) => x.time).filter(Boolean);
+    const rec = { uid: d.uid, layer: cat.layer, name: d.name, props: surveyed(cat, clean(d.props), ts.length ? Math.min(...ts) : null), geom: { kind: cat.geom, vertices: d.geom.vertices }, time: Date.now(), photos: photosOf(d) };
     S.records.push(rec);
     const keep = Object.fromEntries(Object.entries(d.props).filter(([k, val]) => val != null && (KEEP.has(k) || fieldsOf(cat).find((f) => f.code === k)?.kind === "code")));
     newDraft(cat, keep);
     save(); render(); toast(`已完成 ${rec.name}（${rec.geom.vertices.length} 點）`);
   }
   const clean = (p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v != null && v !== ""));
+  /** 普查日期＝實際測量（取得坐標）那天；坐標要稍後合併的，匯入平台時改用 RTK 點檔的日期 */
+  const dayStr = (t) => { const x = new Date(t); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+  function surveyed(cat, props, t) {
+    delete props.KEY_DATE;
+    if (t && RD.LAYER[cat.layer]?.fields.some((f) => f.code === "KEY_DATE")) props.KEY_DATE = dayStr(t);
+    return props;
+  }
 
   // ---------- 清單 ----------
   function renderList(v) {
@@ -3238,6 +3342,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
     v.innerHTML = `<div class="card">
       <h2>修改 ${esc(rec.name)} <small class="hint">${esc(cat.label)}</small></h2>
       <label class="field"><span>點名</span><input id="recName" value="${esc(rec.name)}" ${g.kind !== "point" ? "readonly" : ""}></label>
+      <p class="hint">測量日期（普查日期）：${rec.props.KEY_DATE ? `<b>${esc(rec.props.KEY_DATE)}</b>（取點時自動記錄）` : "匯入平台時依 RTK 點檔的日期自動填入"}</p>
       ${g.kind === "point" ? `<div class="pos"><p class="xy">${posTag(g.src)} ${g.e != null ? `<b>E</b> ${f3(g.e)}　<b>N</b> ${f3(g.n)}　<b>H</b> ${f3(g.h)}` : "坐標待合併"}</p>
         ${manualInputs(d.manual)}<p class="hint">要改坐標就在上面輸入；留空表示不改。</p></div>`
         : `<ul class="verts">${g.vertices.map((p, i) => `<li><span><b>${esc(p.name)}</b> ${posTag(p.src)} ${p.e != null ? `${f3(p.e)}, ${f3(p.n)}` : ""}</span><button type="button" data-delv="${i}">刪除</button></li>`).join("")}</ul>`}
@@ -3261,7 +3366,7 @@ canvas#plot { width: 100%; height: 260px; background: #fff; border: 1px solid va
         const e = $("#mE", v).value, n = $("#mN", v).value, h = $("#mH", v).value;
         if (e !== "" || n !== "") {
           if (!validEN(+e, +n)) { toast("請輸入正確的 E、N"); return; }
-          if (+e !== g.e || +n !== g.n || (h === "" ? null : +h) !== g.h) d.geom = { kind: "point", src: "manual", e: +e, n: +n, h: h === "" ? null : +h, time: Date.now() };
+          if (+e !== g.e || +n !== g.n || (h === "" ? null : +h) !== g.h) d.geom = { kind: "point", src: "manual", e: +e, n: +n, h: h === "" ? null : +h, time: rec.geom.time ?? Date.now() };   // 修改坐標不改測量日期
         }
       } else if (d.geom.vertices.length < (g.kind === "polygon" ? 3 : 2)) { toast("點數不夠"); return; }
       Object.assign(rec, { name: nm, props: clean(d.props), geom: d.geom, edited: Date.now() });
